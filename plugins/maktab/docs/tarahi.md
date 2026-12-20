@@ -1,14 +1,14 @@
 # Tarahi
 
-Writes shaping docs for Linear projects. A shaping doc is the one a decision
+Writes shaping docs for ClickUp projects. A shaping doc is the one a decision
 is made from: a short body PMs and stakeholders can judge in minutes, with the
 engineering detail in appendices. Tarahi drafts v1, revises to vN from the
-review comments, and publishes each version as a new Linear document, only
-when you say so.
+review comments, and publishes each version as a new page in the project's
+ClickUp Doc, only when you say so.
 
-Part of the [maktab](../README.md) plugin; publishing also needs
-`/plugin install linear@claude-plugins-official`. Without the Linear plugin it still drafts, to a local markdown file, and
-says publishing is unavailable.
+Part of the [maktab](../README.md) plugin; publishing also needs ClickUp's MCP
+server (`https://mcp.clickup.com/mcp`). Without it tarahi still drafts, to a
+local markdown file, and says publishing is unavailable.
 
 ## Use
 
@@ -20,8 +20,9 @@ Or ask: "write the shaping doc for the checkout redesign", "revise the
 search shaping from the comments". With no mode it revises the project's existing
 shaping doc, or drafts one if there is none.
 
-It reads the project, its issues, earlier versions and, inside a repo, the
-code; then asks only what the sources can't answer and the draft can't do without, as multiple-choice
+It reads the project task, its issues, earlier versions, the review comments
+on the project task and, inside a repo, the code; then asks only what the
+sources can't answer and the draft can't do without, as multiple-choice
 questions. Open choices land in the doc as Open decisions; unknown facts are
 written as unknown.
 
@@ -36,15 +37,20 @@ rejected alternatives, glossary. The format and its
 rules: [format.md](../skills/tarahi/references/format.md). Run inside a repo whose
 `AGENTS.md`, `CLAUDE.md` or docs state shaping conventions, and those win.
 
-## Linear writes
+## ClickUp writes
 
 Each needs its own yes:
 
-- **Publish:** a new document `<Project> — Shaping vN` on the project.
-  Earlier versions are never edited.
-- **Replies:** on a revision, a reply on each thread of the previous version
-  pointing to vN. Threads are never resolved.
+- **Publish:** a new page `Shaping vN` in the project's Doc
+  `<Project> — Shaping`, creating the Doc on the first version. Earlier pages
+  are never edited.
+- **Announce:** a comment on the project task linking vN and, on a revision,
+  what changed. ClickUp's MCP can't read or reply to comments on Doc pages, so
+  review happens on the project task. Comments are never resolved.
 - **Issues:** one per `Missing:` item or Open decision, picked from a list.
+  Each is a task in the repo's issues list, linked to the project by its
+  relationship field; never a subtask of the project task. The ids come from
+  the repo's docs, else from you.
 - **ADR links:** after tahrir records ADRs, one edit to the version just
   published adds their links to Appendix B, creating it if absent. It is the only edit a published
   version gets.

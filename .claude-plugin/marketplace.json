@@ -20,7 +20,7 @@
     {
       "name": "maktab",
       "source": "./plugins/maktab",
-      "description": "maktab:tahrir keeps docs true to code (doc-budget gate, ADRs); maktab:momayezi runs a review ↔ fix loop; maktab:tarahi drafts shaping docs for Linear."
+      "description": "maktab:tahrir keeps docs true to code (doc-budget gate, ADRs); maktab:momayezi runs a review ↔ fix loop; maktab:tarahi drafts shaping docs for ClickUp."
     }
   ]
 }

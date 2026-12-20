@@ -20,4 +20,4 @@ reviewers: each failed item is a finding.
    appendices?
 9. For each body sentence: can it move to an appendix, or go? Move or cut
    every one that can.
-10. Revise mode only: does Appendix A answer every comment thread on vN-1?
+10. Revise mode only: does Appendix A answer every review thread on vN-1?

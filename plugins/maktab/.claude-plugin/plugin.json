@@ -2,11 +2,11 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "maktab",
   "displayName": "maktab",
-  "version": "2.10.0",
-  "description": "tahrir keeps docs true to code (doc-budget gate, ADRs); momayezi runs a review ↔ fix loop, locally or against the remote momayezi reviewer; tarahi drafts shaping docs and publishes them to Linear.",
+  "version": "3.0.0",
+  "description": "tahrir keeps docs true to code (doc-budget gate, ADRs); momayezi runs a review ↔ fix loop, locally or against the remote momayezi reviewer; tarahi drafts shaping docs and publishes them to ClickUp.",
   "author": { "name": "Behnam RK" },
   "repository": "https://github.com/Behnam-RK/maktab",
-  "keywords": ["documentation", "adr", "lint", "review", "code-review", "loop", "subagents", "shaping", "linear", "pitch"],
+  "keywords": ["documentation", "adr", "lint", "review", "code-review", "loop", "subagents", "shaping", "clickup", "pitch"],
   "skills": "./skills/",
   "mcpServers": {
     "momayezi": {

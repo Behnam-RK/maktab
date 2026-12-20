@@ -16,7 +16,7 @@ letters stay fixed, so a v1 starts at Appendix B.
 | **Reviewers** | who must read it |
 | **Decide by** | date or milestone, or unknown |
 | **Supersedes** | link to the previous version, or — |
-| **Project** | Linear project |
+| **Project** | ClickUp project task |
 
 ## Headline and ask
 Two or three sentences: what changes, why it matters now, and the ask —
