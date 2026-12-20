@@ -10,7 +10,7 @@
     {
       "name": "mattpocock-skills",
       "source": "./plugins/mattpocock-skills",
-      "description": "Matt Pocock's skills, trimmed to 15; ask-matt→compass, diagnosing-bugs→diag, to-questionnaire→questionnaire."
+      "description": "Matt Pocock's skills, trimmed to 18; ask-matt→compass, diagnosing-bugs→diag, to-questionnaire→questionnaire."
     },
     {
       "name": "context-mode",
