@@ -220,3 +220,23 @@ def test_a_doc_in_a_project_resolves_from_that_projects_manifest(tmp_path):
 def test_a_doc_outside_any_project_ignores_another_projects_manifest(tmp_path):
     write(tmp_path, {'svc/pyproject.toml': '', 'svc/src/mod.py': '', 'docs/g.md': ''})
     assert len(refs(tmp_path, 'docs/g.md', 'see `src/mod.py`\n')) == 1
+
+
+# --- images --------------------------------------------------------------------
+
+
+def test_image_rule_cases(tmp_path):
+    write(tmp_path, {'docs/a.png': 'x', 'docs/big.png': 'x' * 3000, 'docs/a.jpg': 'x',
+                     'top.svg': 'x'})
+    text = ('![ok](a.png) ![](https://example.com/x.png) ![big](big.png "title")\n'
+            '![jpg](<a.jpg>) ![root](/top.svg) ![out](../../etc/passwd) `![no](x.png)`\n'
+            '![frag](a.png#x)\n```\n![fenced](missing.png)\n```\n')
+    config = Config({'rules': {'image': {'severity': 'warn', 'max_kb': 2}}})
+    found = scanner.image_findings(tmp_path, 'docs/a.md', text, config)
+    assert [(f.line, f.message) for f in found] == [
+        (1, 'image https://example.com/x.png has no alt text'),
+        (1, 'image big.png is 3 KB (max 2)'),
+        (2, 'image a.jpg is .jpg — use png, webp, svg'),
+        (2, 'image ../../etc/passwd — no such file'),
+    ]
+    assert scanner.image_findings(tmp_path, 'docs/a.md', text, Config()) == []

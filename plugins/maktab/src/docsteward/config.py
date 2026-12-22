@@ -8,6 +8,8 @@ from pathlib import Path
 from string import Formatter
 from typing import Any, NamedTuple
 
+from .markdown import Weights
+
 
 CONFIG_NAME = '.docs.toml'
 FAIL, WARN, OFF = 'fail', 'warn', 'off'
@@ -104,6 +106,20 @@ RULE_DEFAULTS: dict[str, dict[str, Any]] = {
         'severity': WARN,
         'help': 'A long list item is a paragraph wearing a bullet.',
         'max_chars': 600,
+    },
+    'mermaid-long': {
+        'severity': OFF,
+        'help': 'A mermaid diagram past max_lines is a wall of boxes; split it or cut it.',
+        'max_lines': 40,
+    },
+    'image': {
+        'severity': OFF,
+        'help': (
+            'Every ![alt](path) image needs alt text, and a local one an existing file of '
+            'at most max_kb in one of formats. External images are not fetched.'
+        ),
+        'max_kb': 300,
+        'formats': ['png', 'webp', 'svg'],
     },
     'docstring': {
         'severity': OFF,
@@ -314,7 +330,7 @@ RESERVED_KEYS = ('severity', 'help')
 # did nothing, which is the failure this config surface exists to stop.
 SECTIONS = ('profile', 'defaults', 'overrides', 'exclude', 'rules', 'python',
             'comments', 'corpus', 'doc-gate', 'totals', 'comment_share', 'typescript', 'rust',
-            'exports')
+            'exports', 'markdown')
 
 OVERRIDE_KEYS = ('pattern', 'soft', 'hard', 'structure_rules', 'rules', 'status')
 
@@ -334,6 +350,7 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
     'typescript': ('enabled', 'runtime_surfaced_tags'),
     'rust': ('enabled', 'runtime_surfaced_derives'),
     'exports': ('paths',),
+    'markdown': ('mermaid_weight', 'box_drawing_weight', 'table_cell_prose_words'),
     'corpus': ('doc_globs', 'code_globs', 'package_roots', 'package_depth'),
     'doc-gate': DOC_GATE_KEYS,
 }
@@ -385,6 +402,8 @@ def _typed(section: str, table: dict[str, Any], key: str, expected: type, defaul
         ok = isinstance(value, bool)
     elif expected is int:
         ok = _whole_number(value)
+    elif expected is float:
+        ok = not isinstance(value, bool) and isinstance(value, int | float)
     elif expected is list:
         # A bare string used to be accepted and split into one glob per
         # character, after which the gate matched nothing and passed.
@@ -400,9 +419,9 @@ def _typed(section: str, table: dict[str, Any], key: str, expected: type, defaul
     where = f'[{section}]: ' if section else ''
     if not ok:
         raise ConfigError(f'{where}{key} must be {_SHAPES[expected]}, got {value!r}')
-    if expected is int and value < 0:
+    if expected in (int, float) and value < 0:
         raise ConfigError(f'{where}{key} must not be negative, got {value!r}')
-    return expected(value) if expected in (int, bool) else value
+    return expected(value) if expected in (int, float, bool) else value
 
 
 def _check_opts(rule_id: str, configured: dict[str, Any]):
@@ -690,6 +709,13 @@ class Config:
         self.rust_runtime_surfaced_derives = _typed(
             'rust', rust, 'runtime_surfaced_derives', list, [])
         self.export_paths = _typed('exports', _section(data, 'exports'), 'paths', list, [])
+
+        md = _section(data, 'markdown')
+        self.markdown_weights = Weights(
+            _typed('markdown', md, 'mermaid_weight', float, Weights().mermaid),
+            _typed('markdown', md, 'box_drawing_weight', float, Weights().box_drawing),
+            _typed('markdown', md, 'table_cell_prose_words', int, 0),
+        )
 
         corpus = _section(data, 'corpus')
         self.package_roots = _typed('corpus', corpus, 'package_roots', list, [])

@@ -171,6 +171,44 @@ def todo_markers(rel: str, text: str, config: Config, prose: bool = True) -> lis
     ]
 
 
+IMAGE_RE = re.compile(
+    r"""!\[(?P<alt>[^\]]*)\]\(\s*<?(?P<target>[^()\s>]+)>?\s*(?:"[^"]*"|'[^']*')?\s*\)"""
+)
+
+
+def _image_problem(root: Path, rel: str, target: str, opts: dict) -> str | None:
+    if is_external(target):
+        return None
+    name = unquote(target.split('#', 1)[0].split('?', 1)[0])
+    base = root if name.startswith('/') else (root / rel).parent
+    path = (base / name.lstrip('/')).resolve()
+    if not path.is_relative_to(root.resolve()) or not path.is_file():
+        return f'image {target} — no such file'
+    size = path.stat().st_size / 1024
+    if size > opts['max_kb']:
+        return f'image {target} is {size:.0f} KB (max {opts["max_kb"]})'
+    suffix = path.suffix.lstrip('.').lower()
+    if suffix not in opts['formats']:
+        return f'image {target} is .{suffix} — use {", ".join(opts["formats"])}'
+    return None
+
+
+def image_findings(root: Path, rel: str, text: str, config: Config) -> list[Finding]:
+    rule = config.rule('image', rel)
+    if not rule.on:
+        return []
+    out: list[Finding] = []
+    for lineno, line in unfenced_lines(text):
+        for match in IMAGE_RE.finditer(INLINE_CODE_RE.sub('', line)):
+            if not match.group('alt').strip():
+                out.append(Finding(rel, lineno, rule.id, rule.severity,
+                                   f'image {match.group("target")} has no alt text'))
+            problem = _image_problem(root, rel, match.group('target'), rule.opts)
+            if problem:
+                out.append(Finding(rel, lineno, rule.id, rule.severity, problem))
+    return out
+
+
 def open_checkboxes(rel: str, text: str, config: Config) -> list[Finding]:
     rule = config.rule('open-checkbox', rel)
     if not rule.on:

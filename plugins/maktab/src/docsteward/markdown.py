@@ -14,6 +14,18 @@ PROSE, HEADING, CODE, TABLE, FRONT, BLANK = 'prose', 'heading', 'code', 'table',
 # this whole gate exists to avoid.
 WEIGHT = {PROSE: 1.0, HEADING: 1.0, CODE: 0.4, TABLE: 0.4, FRONT: 0.0, BLANK: 0.0}
 
+
+
+# What [markdown] can re-price. The defaults are today's: a fence weighs as code whatever
+# it holds, and a table cell as table.
+class Weights(NamedTuple):
+    mermaid: float = WEIGHT[CODE]
+    box_drawing: float = WEIGHT[CODE]
+    table_cell_prose_words: int = 0
+
+
+BOX_DRAWING_RE = re.compile('[\u2500-\u257f]')
+
 FENCE_RE = re.compile(r'^(?P<indent>[ \t]*)(?P<mark>`{3,}|~{3,})(?P<info>.*)$')
 # A closing run of `#` is a closer only after whitespace: `## Learning C#` is
 # titled "Learning C#".
@@ -195,18 +207,56 @@ def unfenced_lines(text: str) -> Iterator[tuple[int, str]]:
         yield lineno, line
 
 
-def _weigh(segments: list[Segment], counter: Counter) -> int:
-    grouped: dict[str, list[str]] = {}
+# Per-line weights for the fences [markdown] re-prices: a mermaid fence, then one drawn in
+# box characters. Empty unless a weight differs from the code weight, so by default every
+# segment groups as before and counts the same.
+def fence_weights(segments: list[Segment], weights: Weights) -> dict[int, float]:
+    out: dict[int, float] = {}
+    for start, end, lang, _ in fences(segments):
+        body = [s for s in segments if start <= s.lineno <= end]
+        if lang.split()[0].lower() == 'mermaid':
+            weight = weights.mermaid
+        elif any(BOX_DRAWING_RE.search(s.text) for s in body):
+            weight = weights.box_drawing
+        else:
+            continue
+        if weight != WEIGHT[CODE]:
+            out.update((s.lineno, weight) for s in body)
+    return out
+
+
+def _split_cells(row: str, words: int) -> tuple[str, list[str]]:
+    cells = row.strip().strip('|').split('|')
+    prose = [c for c in cells if len(c.split()) > words]
+    kept = '|'.join('' if c in prose else c for c in cells)
+    return f'|{kept}|', prose
+
+
+def _weigh(segments: list[Segment], counter: Counter, weights: Weights = Weights(),
+           overrides: dict[int, float] | None = None) -> int:
+    overrides = overrides or {}
+    grouped: dict[tuple[str, float], list[str]] = {}
     for seg in segments:
-        grouped.setdefault(seg.kind, []).append(seg.text)
+        text = seg.text
+        if seg.lineno in overrides:
+            key = (CODE, overrides[seg.lineno])
+        elif seg.kind == TABLE and weights.table_cell_prose_words:
+            text, prose = _split_cells(text, weights.table_cell_prose_words)
+            grouped.setdefault((PROSE, WEIGHT[PROSE]), []).extend(prose)
+            key = (TABLE, WEIGHT[TABLE])
+        else:
+            key = (seg.kind, WEIGHT[seg.kind])
+        grouped.setdefault(key, []).append(text)
     total = 0.0
-    for kind, texts in grouped.items():
-        if WEIGHT[kind]:
-            total += counter.count('\n'.join(texts)) * WEIGHT[kind]
+    for (_, weight), texts in grouped.items():
+        if weight:
+            total += counter.count('\n'.join(texts)) * weight
     return round(total)
 
 
-def _sections(segments: list[Segment], counter: Counter, last_line: int) -> list[Section]:
+def _sections(segments: list[Segment], counter: Counter, last_line: int,
+              weights: Weights = Weights(),
+              overrides: dict[int, float] | None = None) -> list[Section]:
     heads = [s for s in segments if s.kind == HEADING]
     if not heads:
         return []
@@ -221,8 +271,9 @@ def _sections(segments: list[Segment], counter: Counter, last_line: int) -> list
                 title=match.group('title') if match else head.text.strip(),
                 start=head.lineno,
                 end=end,
-                tokens=_weigh(body, counter),
-                code_tokens=_weigh([s for s in body if s.kind == CODE], counter),
+                tokens=_weigh(body, counter, weights, overrides),
+                code_tokens=_weigh([s for s in body if s.kind == CODE], counter, weights,
+                                   overrides),
             )
         )
     return out
@@ -264,15 +315,16 @@ def doc_status(text: str) -> str | None:
     return None
 
 
-def analyze(rel: str, text: str, counter: Counter) -> Doc:
+def analyze(rel: str, text: str, counter: Counter, weights: Weights = Weights()) -> Doc:
     segs = segment(text)
     lines = len(split_lines(text))
+    overrides = fence_weights(segs, weights)
     return Doc(
         rel=rel,
-        tokens=_weigh(segs, counter),
+        tokens=_weigh(segs, counter, weights, overrides),
         lines=lines,
         segments=segs,
-        sections=_sections(segs, counter, lines),
+        sections=_sections(segs, counter, lines, weights, overrides),
         exempt_reason=exempt_reason(text),
         fences=fences(segs),
         status=doc_status(text),

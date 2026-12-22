@@ -173,3 +173,51 @@ def test_comment_share_counts_ts_and_rust_only_when_they_are_on(tmp_path, capsys
 def test_comment_share_is_validated(share, message):
     with pytest.raises(ConfigError, match=message):
         Config(tomllib.loads(share))
+
+
+# --- markdown weights, mermaid-long, images ------------------------------------
+
+
+def doc_tokens(found: dict) -> dict[str, int]:
+    return {d['rel']: d['tokens'] for d in found['docs']}
+
+
+def test_markdown_weights_reprice_mermaid_box_drawing_and_wide_cells(tmp_path, capsys):
+    base = doc_tokens(check(tmp_path / 'base', capsys))['README.md']
+    cheaper = doc_tokens(check(tmp_path / 'mermaid', capsys,
+                               '[markdown]\nmermaid_weight = 0\n'))['README.md']
+    boxed = doc_tokens(check(tmp_path / 'boxed', capsys,
+                             '[markdown]\nbox_drawing_weight = 1\n'))['README.md']
+    cells = doc_tokens(check(tmp_path / 'cells', capsys,
+                             '[markdown]\ntable_cell_prose_words = 10\n'))['README.md']
+    assert cheaper < base < boxed
+    assert cells > base
+    # The same values as today's weights change nothing.
+    same = check(tmp_path / 'same', capsys,
+                 '[markdown]\nmermaid_weight = 0.4\nbox_drawing_weight = 0.4\n')
+    assert doc_tokens(same)['README.md'] == base
+
+
+def test_mermaid_long(tmp_path, capsys):
+    on = '[rules.mermaid-long]\nseverity = "warn"\n'
+    assert rules_of(check(tmp_path / 'a', capsys, on), 'mermaid-long') == []
+    assert rules_of(check(tmp_path / 'b', capsys, on + 'max_lines = 2\n'), 'mermaid-long') == [
+        ('README.md', 5)]
+
+
+def test_image_checks(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys, '[rules.image]\nseverity = "warn"\n')
+    assert [(f['line'], f['message']) for f in found['findings'] if f['rule'] == 'image'] == [
+        (22, 'image docs/img/missing.png has no alt text'),
+        (22, 'image docs/img/missing.png — no such file'),
+    ]
+
+
+@pytest.mark.parametrize('table, message', [
+    ('[markdown]\nmermaid_weight = "x"\n', 'mermaid_weight must be a number'),
+    ('[markdown]\nbox_drawing_weight = -1\n', 'must not be negative'),
+    ('[markdown]\ntable_cell_prose_words = 1.5\n', 'must be a whole number'),
+])
+def test_markdown_table_is_validated(table, message):
+    with pytest.raises(ConfigError, match=message):
+        Config(tomllib.loads(table))

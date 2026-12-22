@@ -38,13 +38,17 @@ def _default_root() -> Path:
     return Path.cwd().resolve()
 
 
-def _collect(walked: corpus.Walk, counter: Counter) -> list[markdown.Doc]:
-    return [markdown.analyze(rel, text, counter) for rel, text in walked.files]
+def _collect(walked: corpus.Walk, counter: Counter, config: Config) -> list[markdown.Doc]:
+    return [markdown.analyze(rel, text, counter, config.markdown_weights)
+            for rel, text in walked.files]
 
 
-def _baseline_tokens(root: Path, rel: str, counter: Counter, ref: str | None) -> int | None:
+def _baseline_tokens(
+    root: Path, rel: str, counter: Counter, ref: str | None, config: Config
+) -> int | None:
     previous = corpus.baseline(root, rel, ref)
-    return None if previous is None else markdown.analyze(rel, previous, counter).tokens
+    return None if previous is None else markdown.analyze(
+        rel, previous, counter, config.markdown_weights).tokens
 
 
 # A scoped run reports on its files but indexes the whole corpus: a block copied
@@ -57,7 +61,7 @@ def _duplicates(
         config.rule('cross-doc-duplicate', d.rel).on for d in docs
     ):
         return corpus.duplicate_findings(docs, counter, config)
-    everything = _collect(corpus.walk(root, config.doc_globs, config), counter)
+    everything = _collect(corpus.walk(root, config.doc_globs, config), counter, config)
     found, worst = corpus.duplicate_findings(everything, counter, config)
     scoped = {d.rel for d in docs}
     return [f for f in found if f.rel in scoped], worst
@@ -76,7 +80,8 @@ def _markdown_findings(
     out: list[Finding] = []
     for doc in docs:
         size, other = worst.get(doc.rel, (0, ''))
-        base = _baseline_tokens(root, doc.rel, counter, ref) if scope.diff_aware else None
+        base = (_baseline_tokens(root, doc.rel, counter, ref, config)
+                if scope.diff_aware else None)
         out += markdown_findings_for(doc, config, counter.grace, size, other, base)
     out += dupes
     if not scope.diff_aware:
@@ -130,6 +135,7 @@ def _scanner_findings(
             # exists, while the same characters in source are fixture data or
             # an example, which this suite alone builds a dozen of.
             out += scanner.stale_file_refs(root, rel, text, config, suffixes)
+            out += scanner.image_findings(root, rel, text, config)
     out += scanner.changed_without_docs(root, base_ref, config)
     return out
 
@@ -147,7 +153,7 @@ def _analyze(
     walked = corpus.walk(root, config.doc_globs, config, scope)
     walked_code = corpus.walk(root, config.code_globs, config, scope, are_docs=False)
     code = walked_code.files
-    docs = _collect(walked, counter)
+    docs = _collect(walked, counter, config)
     # Both walks' exemptions, not just the doc walk's: `always_exempt` matches
     # code as well, and dropping that half of the list meant a file the gate had
     # skipped appeared nowhere at all — neither measured nor accounted for.

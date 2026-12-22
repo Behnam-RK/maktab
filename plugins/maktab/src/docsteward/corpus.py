@@ -262,7 +262,7 @@ def doc_code_findings(
         if rel in measured or config.is_excluded(rel):
             continue
         measured[rel] = analyze(
-            rel, read_tracked(path), counter
+            rel, read_tracked(path), counter, config.markdown_weights
         ).tokens
     doc_tokens: dict[str, int] = defaultdict(int)
     for rel, tokens in measured.items():

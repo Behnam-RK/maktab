@@ -144,6 +144,14 @@ def _format_findings(doc: Doc, config: Config) -> list[Finding]:
     # Blank-line placement is deliberately NOT checked: GFM renders a heading or
     # paragraph followed directly by a list, table or fence correctly, so a rule
     # there would police idiomatic style rather than catch corruption.
+    mermaid = config.rule('mermaid-long', doc.rel)
+    if mermaid.on:
+        cap = mermaid.opts['max_lines']
+        for start, _, lang, length in doc.fences:
+            body = length - 2
+            if lang.split()[0].lower() == 'mermaid' and body > cap:
+                out.append(Finding(doc.rel, start, mermaid.id, mermaid.severity,
+                                   f'mermaid diagram is {body} lines (over {cap})'))
     cell_max = cell_rule.opts['max_chars']
     line_max = line_rule.opts['max_chars']
     for seg in doc.segments:
