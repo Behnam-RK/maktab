@@ -53,7 +53,7 @@ def _license_header(lexed: lexers.Lexed) -> list[lexers.Comment]:
 
 
 def _comment_lines(lexed: lexers.Lexed, directives: list[str]) -> set[int]:
-    header = _license_header(lexed)
+    header = set(_license_header(lexed))
     lines: set[int] = set()
     for c in lexed.comments:
         if c in header or commentrules.is_directive(c.body, directives):

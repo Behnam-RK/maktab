@@ -327,3 +327,31 @@ def test_python_definitions_inside_a_function_are_not_exports():
     settings = Config(tomllib.loads(ON + '[rules.docstring]\nseverity = "fail"\n'))
     assert found('pub/m.py', source, settings) == [(4, 'docstring'),
                                                    (13, 'doc-comment-one-line')]
+
+
+# --- round-3 review regressions ----------------------------------------------------
+
+
+def test_a_rust_field_in_a_file_that_does_not_parse_does_not_crash():
+    assert found('a.rs', 'struct T {\n    /// A field.\n    pub id: u32, /') == [
+        (2, 'doc-comment')]
+
+
+@pytest.mark.parametrize('source, expected', [
+    ('const a = 1, b = class {\n  /** d */\n  m() {}\n};\nexport { a };\n', [(2, 'doc-comment')]),
+    ('const a = class {\n  /** d */\n  m() {}\n}, b = 1;\nexport { a };\n', []),
+    ('declare global {\n  interface W {\n    /** d */\n    x: number;\n  }\n}\n', []),
+    ('declare global {\n  /** d */\n  function g(): void;\n}\n', []),
+    ('namespace N {\n  /** d */\n  export function f() {}\n}\nexport { N };\n', []),
+])
+def test_ts_declarators_declare_global_and_wrapped_namespaces(source, expected):
+    assert found('pub/a.ts', source) == expected
+
+
+def test_stacked_doc_comments_and_many_allows_are_fast():
+    import time
+    start = time.monotonic()
+    found('a.ts', '/** a */\n' * 2000 + 'function f() {}\n')
+    found('a.rs', '/// a\n\n' * 1000 + '#[derive(Parser)]\npub struct S;\n')
+    found('a.rs', '#[allow(a)] // c\n' * 4000)
+    assert time.monotonic() - start < 5

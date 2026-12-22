@@ -162,7 +162,7 @@ def _docstring_findings(
         return []
     try:
         tree = ast.parse(source, filename=rel)
-    except SyntaxError:
+    except (SyntaxError, MemoryError, RecursionError):  # deep nesting overflows the parser
         return []
 
     old_names: set[str] = set()
@@ -170,7 +170,7 @@ def _docstring_findings(
     if baseline is not None:
         try:
             previous = _docstrings(ast.parse(baseline, filename=rel))
-        except SyntaxError:
+        except (SyntaxError, MemoryError, RecursionError):
             previous = {}
         old_names = {qname for qname, _ in previous}
         old_texts = set(previous.values())

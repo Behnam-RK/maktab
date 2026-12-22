@@ -240,3 +240,25 @@ def test_a_long_blank_run_in_yaml_is_linear():
     start = time.monotonic()
     lexers.hashed('a: b\n' + ' ' * 40_000 + 'x\n', 'yaml')
     assert time.monotonic() - start < 1
+
+
+# --- round-3 review regressions ----------------------------------------------------
+
+
+def test_python_too_deep_for_ast_is_lexed_without_docstrings():
+    source = 'x = ' + 'not ' * 20000 + '1  # tail\n'
+    lexed = lexers.python(source)
+    assert comments(lexed) == [(1, 1, 'tail', True, False)]
+    assert findings_for('a.py', source, None, Config({'rules': {'docstring': {
+        'severity': 'warn'}}})) == []
+    previous = 'def f():\n    """Doc."""\n'
+    assert findings_for('a.py', previous, source, Config({'rules': {'docstring': {
+        'severity': 'warn'}}})) != []
+
+
+def test_many_docstrings_and_a_long_header_are_linear():
+    import time
+    start = time.monotonic()
+    lexers.python('def f():\n    "d"\n' * 8000)
+    share({'a.sh': '# license\n' * 20000 + 'x=1\n'})
+    assert time.monotonic() - start < 5

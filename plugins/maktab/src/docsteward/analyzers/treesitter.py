@@ -63,6 +63,9 @@ class Parsed(NamedTuple):
     nodes: list[Any]  # the comment nodes, in source order
     root: Any
     lines: list[str]
+    # Each comment's parent, by node id: tree-sitter's Node.parent walks down from the root,
+    # so asking it per comment is quadratic in a deeply nested file.
+    parents: dict[int, Any]
 
 
 def _text(node: Any) -> str:
@@ -96,27 +99,30 @@ def parse(source: str, grammar: str) -> Parsed:
     root = _parser(grammar).parse(source.encode('utf-8')).root_node
     lines = split_lines(source)
     nodes: list[Any] = []
+    parents: dict[int, Any] = {}
     code: set[int] = set()
-    stack = [root]
+    stack = [(root, None)]
     while stack:
-        node = stack.pop()
+        node, parent = stack.pop()
         if node.type in COMMENTS:
             nodes.append(node)
+            parents[node.id] = parent
         elif node.child_count == 0:
             start, end = _rows(node)
             code.update(range(start, end + 1))
         else:
-            stack.extend(reversed(node.children))
+            stack.extend((child, node) for child in reversed(node.children))
     nodes.sort(key=lambda n: n.start_byte)
     comments = []
     for node in nodes:
         start, end = _rows(node)
         row, column = node.start_point
         before = (lines[row][:column] if row < len(lines) else '').rstrip()
-        if node.parent is not None and node.parent.type == 'jsx_expression':
+        parent = parents[node.id]
+        if parent is not None and parent.type == 'jsx_expression':
             before = before.removesuffix('{')  # `{/* note */}` is JSX's own-line comment
         comments.append(Comment(start, end, _body(node), bool(before.strip()), _is_doc(node)))
-    return Parsed(Lexed(comments, frozenset(code)), nodes, root, lines)
+    return Parsed(Lexed(comments, frozenset(code)), nodes, root, lines, parents)
 
 
 # --- comment blocks ------------------------------------------------------------
@@ -148,11 +154,51 @@ def _block_runs(parsed: Parsed, cap: int) -> list[tuple[int, int]]:
 # --- doc comments --------------------------------------------------------------
 
 
-def _target(node: Any) -> Any:
-    sibling = node.next_named_sibling
-    while sibling is not None and (sibling.type in COMMENTS or sibling.type == 'attribute_item'):
-        sibling = sibling.next_named_sibling
-    return sibling
+SKIPPED = COMMENTS | {'attribute_item'}  # what sits between a doc comment and its item
+
+
+class _Siblings:
+    """Each parent's named children, indexed once. tree-sitter's next/prev_named_sibling is
+    linear in the sibling count, so walking them per comment is cubic on stacked docs."""
+
+    def __init__(self, parents: dict[int, Any]) -> None:
+        self.parents = parents
+        self._by_parent: dict[int, tuple[list[Any], dict[int, int], list[Any]]] = {}
+        self._derives: dict[int, set[str]] = {}
+
+    def _of(self, node: Any) -> tuple[list[Any], dict[int, int], list[Any]]:
+        parent = self.parents[node.id] if node.id in self.parents else node.parent
+        if parent.id not in self._by_parent:
+            kids = parent.named_children
+            after: list[Any] = [None] * len(kids)
+            following = None
+            for i in range(len(kids) - 1, -1, -1):
+                after[i] = following
+                if kids[i].type not in SKIPPED:
+                    following = kids[i]
+            self._by_parent[parent.id] = (kids, {k.id: i for i, k in enumerate(kids)}, after)
+        return self._by_parent[parent.id]
+
+    def target(self, node: Any) -> Any:
+        """The item a comment documents: the next sibling past comments and attributes."""
+        _, at, after = self._of(node)
+        return after[at[node.id]]
+
+    def derives(self, item: Any) -> set[str]:
+        """What the `#[derive(...)]` attributes right before `item` name."""
+        if item is None:
+            return set()
+        if item.id not in self._derives:
+            kids, at, _ = self._of(item)
+            names: set[str] = set()
+            i = at[item.id] - 1
+            while i >= 0 and kids[i].type in SKIPPED:
+                if kids[i].type == 'attribute_item' and _attribute_path(kids[i]) == 'derive':
+                    names |= {_text(n).rsplit('::', 1)[-1] for n in _leaves(kids[i])
+                              if n.type in ('identifier', 'scoped_identifier')}
+                i -= 1
+            self._derives[item.id] = names
+        return self._derives[item.id]
 
 
 def _ancestor(node: Any, types: tuple[str, ...]) -> Any:
@@ -186,35 +232,43 @@ def _js_export_names(root: Any) -> set[str]:
     return names
 
 
-def _js_exported(target: Any, names: set[str]) -> bool:
+def _js_exported(target: Any, names: set[str], parent: Any) -> bool:
+    """`parent` is the target's, known from its comment: a hostile file nests deep, and a
+    local target is then settled without one Node.parent call."""
     if any(c.type in ('private_property_identifier',) for c in target.children):
         return False
     if any(c.type == 'accessibility_modifier' and _text(c) != 'public' for c in target.children):
         return False
-    node = target
+    node, declarator = target, None
     while True:
-        parent = node.parent
+        parent = parent if node is target else node.parent
         if node.type == 'export_statement':
             module = parent.parent if parent.type == 'statement_block' else None
             if module is None or module.type not in JS_MODULES:
                 return parent.type == 'program'
-            node = module  # exported from a namespace: as exported as the namespace
+            # Exported from a namespace: as exported as the namespace, which a top-level
+            # `namespace N {}` wraps in an expression_statement.
+            node = module.parent if module.parent.type == 'expression_statement' else module
             continue
         if parent.type == 'program':
-            # A top-level `declare ...` is global: as visible as an export.
-            return node.type == 'ambient_declaration' or _name(node) in names
-        module = parent.parent if parent.type == 'statement_block' else None
-        if module is not None and module.type in JS_MODULES and \
-                module.parent.type == 'ambient_declaration':
-            node = module  # a `declare namespace` exports every member
+            # A top-level `declare ...` is global: as visible as an export. In
+            # `const a = 1, b = class {}`, the name is the declarator's, not the first.
+            name = _text(declarator.child_by_field_name('name')) if declarator else _name(node)
+            return node.type == 'ambient_declaration' or name in names
+        holder = parent.parent if parent.type == 'statement_block' else None
+        if holder is not None and (holder.type == 'ambient_declaration' or (
+                holder.type in JS_MODULES and holder.parent.type == 'ambient_declaration')):
+            node = holder  # `declare global {}` and `declare namespace` export every member
             continue
         if parent.type not in JS_MEMBER_OF and parent.type != 'export_statement':
             return False
+        if parent.type == 'variable_declarator':
+            declarator = parent
         node = parent
 
 
-def _pub(item: Any) -> bool:
-    return any(c.type == 'visibility_modifier' and _text(c) == 'pub' for c in item.children)
+def _pub(item: Any) -> bool:  # None: no owner found, as in a file that doesn't parse
+    return item is not None and any(c.type == 'visibility_modifier' and _text(c) == 'pub' for c in item.children)
 
 
 def _rust_owner(node: Any, target: Any) -> Any:
@@ -248,17 +302,6 @@ def _rust_exported(node: Any, target: Any) -> bool:
     return _pub(_rust_owner(node, target))
 
 
-def _derives(item: Any) -> set[str]:
-    names: set[str] = set()
-    sibling = item.prev_named_sibling if item is not None else None
-    while sibling is not None and (sibling.type in COMMENTS or sibling.type == 'attribute_item'):
-        if sibling.type == 'attribute_item' and _attribute_path(sibling) == 'derive':
-            names |= {_text(n).rsplit('::', 1)[-1] for n in _leaves(sibling)
-                      if n.type in ('identifier', 'scoped_identifier')}
-        sibling = sibling.prev_named_sibling
-    return names
-
-
 def _first_code(node: Any) -> Any:
     return next((c for c in node.named_children if c.type not in COMMENTS), None)
 
@@ -280,10 +323,11 @@ def _leaves(node: Any) -> Iterator[Any]:
         stack.extend(reversed(child.named_children))
 
 
-def _runtime_read(grammar: str, node: Any, target: Any, config: Config) -> bool:
+def _runtime_read(grammar: str, node: Any, target: Any, config: Config,
+                  siblings: _Siblings) -> bool:
     if grammar == 'rust':
         owner = _rust_owner(node, target)
-        return bool(_derives(owner) & set(config.rust_runtime_surfaced_derives))
+        return bool(siblings.derives(owner) & set(config.rust_runtime_surfaced_derives))
     return any(tag in _text(node) for tag in config.typescript_runtime_surfaced_tags)
 
 
@@ -324,14 +368,15 @@ def doc_findings(rel: str, grammar: str, parsed: Parsed, config: Config) -> list
         return []
     exports_here = any(glob_match(rel, pattern) for pattern in config.export_paths)
     names = _js_export_names(parsed.root) if grammar != 'rust' else set()
+    siblings = _Siblings(parsed.parents)
     out: list[Finding] = []
     for node, comment in _doc_groups(parsed):
-        target = _target(node)
+        target = siblings.target(node)
         label = 'its module' if _is_inner(node) else _name(target)
-        if _runtime_read(grammar, node, target, config):
+        if _runtime_read(grammar, node, target, config, siblings):
             continue
         exported = _rust_exported(node, target) if grammar == 'rust' else (
-            target is not None and _js_exported(target, names))
+            target is not None and _js_exported(target, names, parsed.parents[node.id]))
         if exported and exports_here:
             lines = [ln for ln in comment.body.splitlines() if ln.strip().strip('*').strip()]
             if one_line.on and len(lines) > 1:
@@ -351,6 +396,9 @@ def doc_findings(rel: str, grammar: str, parsed: Parsed, config: Config) -> list
 
 def allow_findings(rel: str, parsed: Parsed, rule: Rule) -> list[Finding]:
     out: list[Finding] = []
+    by_row: dict[int, list[Any]] = {}
+    for c in parsed.nodes:
+        by_row.setdefault(c.start_point.row, []).append(c)
     stack = [parsed.root]
     while stack:
         node = stack.pop()
@@ -362,8 +410,7 @@ def allow_findings(rel: str, parsed: Parsed, rule: Rule) -> list[Finding]:
             continue
         reasoned = any(n.type == 'identifier' and _text(n) == 'reason' for n in _leaves(node))
         row = node.end_point.row
-        commented = any(c.start_point.row == row and c.start_byte >= node.end_byte
-                        for c in parsed.nodes)
+        commented = any(c.start_byte >= node.end_byte for c in by_row.get(row, ()))
         if not reasoned and not commented:
             out.append(Finding(rel, node.start_point.row + 1, rule.id, rule.severity,
                                f'`#[{path}(...)]` has no reason — add reason = "..."'))

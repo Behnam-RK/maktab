@@ -38,7 +38,7 @@ Position = tuple[int, int]  # (line, column in characters), as tokenize gives it
 def _docstring_spans(source: str) -> list[tuple[Position, Position]]:
     try:
         tree = ast.parse(source)
-    except SyntaxError:
+    except (SyntaxError, MemoryError, RecursionError):  # deep nesting overflows the parser
         return []
     lines = io.StringIO(source).readlines()  # the lines ast and tokenize number
 
@@ -64,14 +64,17 @@ def python(source: str) -> Lexed | None:
     spans = _docstring_spans(source)
     comments = [Comment(start[0], end[0], '', False, doc=True) for start, end in spans]
     code: set[int] = set()
+    ends = dict(spans)  # a docstring's first token → where its last ends
+    doc_end: Position = (0, 0)
     for tok in tokens:
         line = tok.start[0]
         if tok.type == tokenize.COMMENT:
             if not (line == 1 and tok.string.startswith('#!')):
                 comments.append(Comment(line, line, tok.string[1:], line in code))
-        elif tok.type == tokenize.STRING and any(
-                start <= tok.start and tok.end <= end for start, end in spans):
-            continue  # a docstring is a comment; code on its lines still counts
+        elif tok.type == tokenize.STRING and (tok.start in ends or tok.end <= doc_end):
+            # A docstring is a comment; code on its lines still counts.
+            doc_end = ends.get(tok.start, doc_end)
+            continue
         elif tok.type not in _LAYOUT:
             code.update(range(line, tok.end[0] + 1))
     comments.sort()
