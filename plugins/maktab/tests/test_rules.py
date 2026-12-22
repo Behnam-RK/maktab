@@ -7,7 +7,7 @@ import pytest
 from helpers import commit, config, counter, doc, git, prose, repo, rules, write
 
 from docsteward import corpus, scanner
-from docsteward.config import FAIL, WARN, Config
+from docsteward.config import FAIL, WARN, Config, ConfigError
 from docsteward.rules import findings_for
 
 
@@ -355,6 +355,18 @@ def test_todo_marker():
         (2, 'TODO marker left in place'),
         (4, 'FIXME marker left in place'),
     ]
+
+
+def test_todo_marker_allow_pattern_lets_a_ticketed_marker_through():
+    config = Config({'rules': {'todo-marker': {'severity': 'warn', 'allow_pattern': r'DEV-\d+'}}})
+    found = scanner.todo_markers('a.py', '# TODO(DEV-12): later\n# TODO: later\n', config,
+                                 prose=False)
+    assert [f.line for f in found] == [2]
+
+
+def test_a_pattern_knob_must_be_a_regex():
+    with pytest.raises(ConfigError, match='allow_pattern is not a regex'):
+        Config({'rules': {'todo-marker': {'allow_pattern': '('}}})
 
 
 def test_todo_marker_with_punctuation_in_the_marker():

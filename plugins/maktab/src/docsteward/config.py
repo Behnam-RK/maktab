@@ -135,8 +135,12 @@ RULE_DEFAULTS: dict[str, dict[str, Any]] = {
     },
     'todo-marker': {
         'severity': OFF,
-        'help': 'A TODO in a shipped doc is a promise nobody tracks.',
+        'help': (
+            'A TODO in a shipped doc is a promise nobody tracks. allow_pattern, a '
+            'regex, lets through a marker whose line names its ticket, e.g. "DEV-\\d+".'
+        ),
         'markers': ['TODO', 'FIXME', 'HACK', 'XXX'],
+        'allow_pattern': '',
     },
     'open-checkbox': {
         'severity': OFF,
@@ -333,6 +337,12 @@ def _check_opts(rule_id: str, configured: dict[str, Any]):
             raise ConfigError(
                 f'[rules.{rule_id}]: {key} must be a list of strings, got {value!r}'
             )
+        # A `*_pattern` knob is a regex, compiled here so a typo fails at load.
+        if key.endswith('_pattern') and value:
+            try:
+                re.compile(value)
+            except re.error as exc:
+                raise ConfigError(f'[rules.{rule_id}]: {key} is not a regex: {exc}') from None
 
 
 # `]` straight after the opening `[` or `[!` is a member, not the close. -1 for an

@@ -163,10 +163,11 @@ def todo_markers(rel: str, text: str, config: Config, prose: bool = True) -> lis
     if not rule.on or not markers:
         return []
     pattern = _marker_re(markers)
+    allowed = rule.opts['allow_pattern']
     return [
         Finding(rel, lineno, rule.id, rule.severity, f'{match.group(1)} marker left in place')
         for lineno, line in _lines(text, prose)
-        if (match := pattern.search(line))
+        if (match := pattern.search(line)) and not (allowed and re.search(allowed, line))
     ]
 
 
