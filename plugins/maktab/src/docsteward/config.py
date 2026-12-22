@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import re
 import tomllib
 from fnmatch import fnmatchcase
@@ -377,6 +378,11 @@ def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
     return value
 
 
+# TOML reads `nan` and `inf` as floats; a weight or share of either breaks mid-run.
+def _finite(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int | float) and math.isfinite(value)
+
+
 # A `[[name]]` list whose entries take exactly `keys`, every one required.
 def _entries(data: dict[str, Any], name: str, keys: dict[str, type]) -> list[dict[str, Any]]:
     entries = data.get(name, [])
@@ -390,8 +396,7 @@ def _entries(data: dict[str, Any], name: str, keys: dict[str, type]) -> list[dic
         for key, expected in keys.items():
             value = entry[key]
             ok = _whole_number(value) if expected is int else (
-                not isinstance(value, bool) and isinstance(value, int | float)
-                if expected is float else isinstance(value, expected))
+                _finite(value) if expected is float else isinstance(value, expected))
             if not ok or (expected is not str and value < 0):
                 raise ConfigError(f'[[{name}]]: {key} must be {_SHAPES[expected]}, got {value!r}')
     return entries
@@ -407,7 +412,7 @@ def _typed(section: str, table: dict[str, Any], key: str, expected: type, defaul
     elif expected is int:
         ok = _whole_number(value)
     elif expected is float:
-        ok = not isinstance(value, bool) and isinstance(value, int | float)
+        ok = _finite(value)
     elif expected is list:
         # A bare string used to be accepted and split into one glob per
         # character, after which the gate matched nothing and passed.

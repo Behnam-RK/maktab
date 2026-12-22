@@ -240,3 +240,25 @@ def test_image_rule_cases(tmp_path):
         (2, 'image ../../etc/passwd — no such file'),
     ]
     assert scanner.image_findings(tmp_path, 'docs/a.md', text, Config()) == []
+
+
+def test_image_targets_in_angle_brackets_and_with_parentheses(tmp_path):
+    write(tmp_path, {'my img.png': 'x', 'img(1).png': 'x'})
+    text = '![a](<my img.png>) ![b](img(1).png "t") ![c](<gone one.png>)\n'
+    config = Config({'rules': {'image': {'severity': 'warn'}}})
+    found = scanner.image_findings(tmp_path, 'a.md', text, config)
+    assert [f.message for f in found] == ['image gone one.png — no such file']
+
+
+@pytest.mark.parametrize('target', ['%00', 'a%00b.png', 'x' * 5000 + '.png'])
+def test_an_unreadable_image_path_is_no_such_file(tmp_path, target):
+    config = Config({'rules': {'image': {'severity': 'warn'}}})
+    [finding] = scanner.image_findings(tmp_path, 'a.md', f'![a]({target})\n', config)
+    assert finding.message.endswith('— no such file')
+
+
+def test_a_long_blank_run_in_an_image_fails_fast():
+    import time
+    start = time.monotonic()
+    assert not scanner.IMAGE_RE.search('![a](x' + ' ' * 100_000 + 'y')
+    assert time.monotonic() - start < 1

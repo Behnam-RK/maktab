@@ -557,3 +557,13 @@ def test_adr_bar_defaults_to_today_and_is_validated():
     assert Config({'adr': {'bar': 'binds-and-costly'}}).adr_bar == 'binds-and-costly'
     with pytest.raises(ConfigError, match='bar must be one of'):
         Config({'adr': {'bar': 'vibes'}})
+
+
+@pytest.mark.parametrize('data', [
+    {'markdown': {'mermaid_weight': float('nan')}},
+    {'markdown': {'box_drawing_weight': float('inf')}},
+    {'comment_share': [{'package': 'p', 'max': float('nan')}]},
+])
+def test_nan_and_inf_are_refused_at_load(data):
+    with pytest.raises(ConfigError, match='must be a number'):
+        Config(data)

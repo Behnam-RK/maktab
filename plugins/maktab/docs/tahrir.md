@@ -94,6 +94,11 @@ Every key is optional; `tahrir init` writes a commented starter.
 | `[[overrides]]` `pattern`, `soft`, `hard`, `rules`, `structure_rules`, `status` | per-glob caps/rules, first match wins |
 | `[exclude]` `paths`, `always_exempt` | skipped / exempt paths |
 | `[rules.<id>]` `severity` + knobs | `fail` / `warn` / `off`; see `--explain` |
+| `doc-total`, `comment-share` | budget rules (fail), set by `[[totals]]` and `[[comment_share]]` |
+| `trailing-prose` (`directives`), `suppression-needs-reason`, `banner` | comment rules (off) |
+| `doc-comment`, `doc-comment-one-line` | doc-comment rules (off) |
+| `mermaid-long` (`max_lines`), `image` (`max_kb`, `formats`) | markdown rules (off) |
+| `todo-marker` `allow_pattern` | a regex for TODO lines to let pass |
 | `[python]` `enabled`, `runtime_surfaced_decorators`, `docstring_cap`, `module_docstring_cap`, `cli_help_exempts_module` | docstring rules |
 | `[comments]` `enabled`, `prefixes` | comment-block rules |
 | `[typescript]` `enabled`, `runtime_surfaced_tags`; `[rust]` `enabled`, `runtime_surfaced_derives` | parse TS/JS or Rust (needs `treesitter`): doc-comment rules |

@@ -32,18 +32,27 @@ _LAYOUT = {tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, toke
 _DOCUMENTED = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def _docstring_spans(source: str) -> list[tuple[int, int]]:
+Position = tuple[int, int]  # (line, column in characters), as tokenize gives it
+
+
+def _docstring_spans(source: str) -> list[tuple[Position, Position]]:
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return []
+    lines = source.splitlines()
+
+    def at(line: int, byte: int) -> Position:  # ast counts UTF-8 bytes, tokenize characters
+        return line, len(lines[line - 1].encode()[:byte].decode(errors='ignore'))
+
     spans = []
     for node in ast.walk(tree):
         if isinstance(node, _DOCUMENTED) and node.body:
             first = node.body[0]
             if (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)
                     and isinstance(first.value.value, str)):
-                spans.append((first.lineno, first.end_lineno or first.lineno))
+                spans.append((at(first.lineno, first.col_offset),
+                              at(first.end_lineno or first.lineno, first.end_col_offset or 0)))
     return spans
 
 
@@ -52,23 +61,31 @@ def python(source: str) -> Lexed | None:
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
     except (tokenize.TokenError, SyntaxError):
         return None
-    comments: list[Comment] = []
+    spans = _docstring_spans(source)
+    comments = [Comment(start[0], end[0], '', False, doc=True) for start, end in spans]
     code: set[int] = set()
     for tok in tokens:
         line = tok.start[0]
         if tok.type == tokenize.COMMENT:
             if not (line == 1 and tok.string.startswith('#!')):
                 comments.append(Comment(line, line, tok.string[1:], line in code))
+        elif tok.type == tokenize.STRING and any(
+                start <= tok.start and tok.end <= end for start, end in spans):
+            continue  # a docstring is a comment; code on its lines still counts
         elif tok.type not in _LAYOUT:
             code.update(range(line, tok.end[0] + 1))
-    for start, end in _docstring_spans(source):
-        comments.append(Comment(start, end, '', False, doc=True))
-        code.difference_update(range(start, end + 1))
     comments.sort()
     return Lexed(comments, frozenset(code))
 
 
 BLOCK_SCALAR_RE = re.compile(r'(?:^|[:\s-])\s*[|>][-+0-9]*\s*(?:#.*)?$')
+# Where a YAML line's node starts: past its indent and any `- ` sequence entries.
+YAML_NODE_RE = re.compile(r'^\s*(?:-\s+)*')
+# Strings and what nests inside them, by what opens them: `$'..'` is bash's escaping quote;
+# `${..}`, `%{..}` (HCL) and `$(..)` (shell) hold code, quotes included, inside a string.
+STRINGS = ('"', "'", "$'")
+NESTS = {'tf': ('${', '%{'), 'sh': ('${', '$(')}
+CLOSES = {'{': '}', '(': ')'}
 # A YAML quote opens a scalar only where a scalar starts; `it's` in a plain scalar is text.
 YAML_SCALAR_START = ':-[{,'
 
@@ -79,9 +96,11 @@ class _Scan:
 
     def __init__(self, lang: str):
         self.lang = lang
-        self.quote = ''
+        self.stack: list[str] = []  # open strings and interpolations, innermost last
         self.heredoc: str | None = None
+        # A YAML block scalar: its parent's column, then its content's once a line sets it.
         self.block_indent: int | None = None
+        self.block_content: int | None = None
         self.block_comment: tuple[int, list[str], bool] | None = None
         self.comments: list[Comment] = []
         self.code: set[int] = set()
@@ -106,13 +125,38 @@ class _Scan:
                 self.heredoc = None
             return True
         if self.block_indent is not None:
-            indent = len(line) - len(line.lstrip())
-            if not line.strip() or indent > self.block_indent:
-                if line.strip():
-                    self.code.add(lineno)
+            if not line.strip():
                 return True
-            self.block_indent = None
+            indent = len(line) - len(line.lstrip())
+            if self.block_content is None and indent > self.block_indent:
+                self.block_content = indent
+            if self.block_content is not None and indent >= self.block_content:
+                self.code.add(lineno)
+                return True
+            self.block_indent = self.block_content = None
         return False
+
+    def _in_context(self, line: str, i: int) -> int:
+        """Step through a string or an interpolation; how far the step went."""
+        top, ch = self.stack[-1], line[i]
+        if top in STRINGS:
+            if ch == '\\' and top != "'":
+                return 2
+            if ch == top[-1]:
+                self.stack.pop()
+                return 1
+            nested = next((o for o in NESTS.get(self.lang, ()) if line.startswith(o, i)), None)
+            if top == '"' and nested:
+                self.stack.append(nested[1])
+                return 2
+            return 1
+        if ch == CLOSES[top]:
+            self.stack.pop()
+        elif ch == top:
+            self.stack.append(top)
+        elif ch in '"\'':
+            self.stack.append(ch)
+        return 1
 
     def line(self, lineno: int, line: str, lines: list[str]) -> None:
         if self._opaque(lineno, line):
@@ -131,14 +175,9 @@ class _Scan:
         has_code = False
         while i < n:
             ch = line[i]
-            if self.quote:
-                if ch == '\\' and self.quote != "'":
-                    i += 2
-                    continue
-                if ch == self.quote:
-                    self.quote = ''
+            if self.stack:
+                i += self._in_context(line, i)
                 has_code = True
-                i += 1
                 continue
             opener = self._comment_at(line, i)
             if opener == '/*':
@@ -153,7 +192,8 @@ class _Scan:
                 self.comments.append(Comment(lineno, lineno, line[i + len(opener):], has_code))
                 break
             if ch in '"\'' and self._opens_quote(line, i):
-                self.quote = ch
+                dollar = ch == "'" and self.lang == 'sh' and line[i - 1:i] == '$'
+                self.stack.append("$'" if dollar else ch)
             elif ch == '\\' and self.lang == 'sh':
                 i += 1
             if not ch.isspace():
@@ -183,8 +223,8 @@ class _Scan:
 
     def _after_code(self, line: str, lineno: int, lines: list[str]) -> None:
         if self.lang == 'yaml':
-            if BLOCK_SCALAR_RE.search(line) and not self.quote:
-                self.block_indent = len(line) - len(line.lstrip())
+            if BLOCK_SCALAR_RE.search(line) and not self.stack:
+                self.block_indent = len(YAML_NODE_RE.match(line).group())
             return
         tag = _heredoc_tag(line, '#')
         if tag is not None and any(rest.strip() == tag for rest in lines[lineno:]):

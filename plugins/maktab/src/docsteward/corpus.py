@@ -230,11 +230,11 @@ def package_of(rel: str, roots: list[str], depth: str = TWO_SEGMENT) -> str | No
     if depth == TWO_SEGMENT:
         parts = rel.split('/')
         return '/'.join(parts[:2]) if under and len(parts) >= 3 else None
-    for root in sorted(under, key=len, reverse=True):
-        child, slash, _ = rel[len(root) + 1:].partition('/')
-        if slash:
-            return f'{root}/{child}'
-    return None
+    if not under:
+        return None
+    root = max(under, key=len)
+    child, slash, _ = rel[len(root) + 1:].partition('/')
+    return f'{root}/{child}' if slash else None
 
 
 def doc_code_findings(

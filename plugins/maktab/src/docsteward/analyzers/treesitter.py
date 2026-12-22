@@ -111,7 +111,9 @@ def parse(source: str, grammar: str) -> Parsed:
     for node in nodes:
         start, end = _rows(node)
         row, column = node.start_point
-        before = lines[row][:column] if row < len(lines) else ''
+        before = (lines[row][:column] if row < len(lines) else '').rstrip()
+        if node.parent is not None and node.parent.type == 'jsx_expression':
+            before = before.removesuffix('{')  # `{/* note */}` is JSX's own-line comment
         comments.append(Comment(start, end, _body(node), bool(before.strip()), _is_doc(node)))
     return Parsed(Lexed(comments, frozenset(code)), nodes, root, lines)
 
@@ -158,12 +160,49 @@ def _ancestor(node: Any, types: tuple[str, ...]) -> Any:
     return node
 
 
-def _js_exported(target: Any) -> bool:
+# What a member passes through on its way up to the declaration that exports it; any
+# other node (a function body, an object literal) means it is local.
+JS_MEMBER_OF = {'class_body', 'class_declaration', 'abstract_class_declaration', 'class',
+                'interface_body', 'interface_declaration', 'object_type', 'enum_body',
+                'enum_declaration'}
+JS_MODULES = ('internal_module', 'module')
+
+
+def _js_export_names(root: Any) -> set[str]:
+    """Names a file exports apart from `export <declaration>`: `export { a, b as c }`,
+    `export default a`, `export = a`."""
+    names: set[str] = set()
+    for statement in root.named_children:
+        if statement.type != 'export_statement':
+            continue
+        for child in statement.named_children:
+            if child.type == 'identifier':
+                names.add(_text(child))
+            elif child.type == 'export_clause':
+                names |= {_text(s.child_by_field_name('name')) for s in child.named_children
+                          if s.type == 'export_specifier'}
+    return names
+
+
+def _js_exported(target: Any, names: set[str]) -> bool:
     if any(c.type in ('private_property_identifier',) for c in target.children):
         return False
     if any(c.type == 'accessibility_modifier' and _text(c) != 'public' for c in target.children):
         return False
-    return _ancestor(target, ('export_statement',)) is not None
+    node = target
+    while True:
+        parent = node.parent
+        if node.type == 'export_statement':
+            module = parent.parent if parent.type == 'statement_block' else None
+            if module is None or module.type not in JS_MODULES:
+                return parent.type == 'program'
+            node = module  # exported from a namespace: as exported as the namespace
+            continue
+        if parent.type == 'program':
+            return _name(node) in names
+        if parent.type not in JS_MEMBER_OF and parent.type != 'export_statement':
+            return False
+        node = parent
 
 
 def _pub(item: Any) -> bool:
@@ -190,6 +229,12 @@ def _rust_exported(node: Any, target: Any) -> bool:
         return owner is None or _pub(owner)
     if target is None:
         return False
+    # A trait's items, and a trait impl's, take no `pub`: they are as public as the trait.
+    holder = target.parent.parent if target.parent.type == 'declaration_list' else None
+    if holder is not None and holder.type == 'trait_item':
+        return _pub(holder)
+    if holder is not None and holder.type == 'impl_item' and holder.child_by_field_name('trait'):
+        return True
     if target.type in ('field_declaration',):
         return _pub(target) and _pub(_rust_owner(node, target))
     return _pub(_rust_owner(node, target))
@@ -206,16 +251,25 @@ def _derives(item: Any) -> set[str]:
     return names
 
 
-# `#[derive(...)]` → derive. Even `#[]` parses to an attribute with an (empty) identifier.
+def _first_code(node: Any) -> Any:
+    return next((c for c in node.named_children if c.type not in COMMENTS), None)
+
+
+# `#[derive(...)]` → derive; '' when there is no path (`#[]`, comments only).
 def _attribute_path(item: Any) -> str:
-    return _text(item.named_children[0].named_children[0])
+    attribute = _first_code(item)
+    path = _first_code(attribute) if attribute is not None else None
+    return _text(path) if path is not None else ''
 
 
+# Every named descendant, in source order; iterative, since a hostile file nests deep.
 def _leaves(node: Any) -> list[Any]:
     out = []
-    for child in node.named_children:
+    stack = list(reversed(node.named_children))
+    while stack:
+        child = stack.pop()
         out.append(child)
-        out += _leaves(child)
+        stack.extend(reversed(child.named_children))
     return out
 
 
@@ -262,6 +316,7 @@ def doc_findings(rel: str, grammar: str, parsed: Parsed, config: Config) -> list
     if not rule.on and not one_line.on:
         return []
     exports_here = any(glob_match(rel, pattern) for pattern in config.export_paths)
+    names = _js_export_names(parsed.root) if grammar != 'rust' else set()
     out: list[Finding] = []
     for node, comment in _doc_groups(parsed):
         target = _target(node)
@@ -269,9 +324,9 @@ def doc_findings(rel: str, grammar: str, parsed: Parsed, config: Config) -> list
         if _runtime_read(grammar, node, target, config):
             continue
         exported = _rust_exported(node, target) if grammar == 'rust' else (
-            target is not None and _js_exported(target))
+            target is not None and _js_exported(target, names))
         if exported and exports_here:
-            lines = [ln for ln in comment.body.splitlines() if ln.strip(' *')]
+            lines = [ln for ln in comment.body.splitlines() if ln.strip().strip('*').strip()]
             if one_line.on and len(lines) > 1:
                 out.append(Finding(rel, comment.line, one_line.id, one_line.severity,
                                    f'doc comment on {label} runs {len(lines)} lines '

@@ -10,6 +10,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping
@@ -240,7 +241,13 @@ def review(gh: Gh, target: Target, head: str, prior: str, workdir: Path, proc: P
         notes.append(f'head rebased from {head}; same change')
     # Both files sit inside the checkout: the session reads nothing outside it.
     meta = workdir / '.momayezi'
-    meta.mkdir(exist_ok=True)
+    # The checkout is the change under review: a `.momayezi` it planted (a symlink out, or a
+    # rules.md linked to /dev/null) would swallow what the base hands the reviewer.
+    if meta.is_symlink() or meta.is_file():
+        meta.unlink()
+    elif meta.exists():
+        shutil.rmtree(meta)
+    meta.mkdir()
     args = ['--review-only', '--base', base, '--head', live, '--json']
     if prior.strip():
         (meta / 'prior.json').write_text(ledgers.dumps(ledgers.loads(prior)), encoding='utf-8')

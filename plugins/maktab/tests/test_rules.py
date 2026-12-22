@@ -530,6 +530,8 @@ def test_package_of_root_child_is_the_roots_direct_child():
     assert corpus.package_of('services/atabak/a.py', roots, 'root-child') == 'services/atabak'
     assert corpus.package_of('services/README.md', roots, 'root-child') is None
     assert corpus.package_of('other/a/b.py', roots, 'root-child') is None
+    # A file directly in the longest root is in no package, not in a shorter root's.
+    assert corpus.package_of('interfaces/apps/README.md', roots, 'root-child') is None
     # Two-segment, today's rule, gives the nested root itself.
     assert corpus.package_of('interfaces/apps/admin/src/x.ts', roots) == 'interfaces/apps'
 

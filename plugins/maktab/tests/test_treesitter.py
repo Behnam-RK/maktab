@@ -235,3 +235,56 @@ def test_one_line_rule_alone_skips_what_is_not_an_export():
         '[rules.doc-comment-one-line]\nseverity = "warn"\n'))
     source = '/** A.\n * B. */\nfunction a() {}\n/** C.\n * D. */\nexport function b() {}\n'
     assert found('a.ts', source, settings) == [(4, 'doc-comment-one-line')]
+
+
+# --- round-1 review regressions ----------------------------------------------------
+
+
+def test_ts_exports_by_name_default_and_namespace():
+    source = ('/** App */\nfunction App() {}\n/** helper */\nfunction helper() {}\n'
+              '/** hidden */\nfunction hidden() {}\nexport default App;\n'
+              'export { helper as h };\n'
+              'export function outer() {\n  /** local */\n  const x = 1;\n}\n'
+              'export namespace N {\n  /** in */\n  export function g() {}\n'
+              '  /** private */\n  function p() {}\n}\n'
+              'namespace M {\n  /** m */\n  export function q() {}\n}\n'
+              'export default class {\n  /** m */\n  m() {}\n}\n')
+    assert found('pub/a.ts', source) == [(5, 'doc-comment'), (10, 'doc-comment'),
+                                         (16, 'doc-comment'), (20, 'doc-comment')]
+
+
+def test_ts_export_equals():
+    assert found('pub/a.ts', '/** X */\nclass X {}\nexport = X;\n') == []
+
+
+def test_a_tab_indented_one_line_jsdoc_is_one_line():
+    source = 'export class C {\n\t/**\n\t * one line\n\t */\n\tm() {}\n}\n'
+    assert found('pub/a.ts', source) == []
+
+
+def test_jsx_comment_in_braces_is_not_trailing():
+    settings = config('[rules.trailing-prose]\nseverity = "warn"\n')
+    source = 'const a = (\n  <div>\n    {/* note */}\n    <b />\n  </div>\n);\nf(); // tail\n'
+    assert found('a.tsx', source, settings) == [(7, 'trailing-prose')]
+
+
+def test_rust_trait_and_trait_impl_items_take_the_traits_visibility():
+    source = ('pub trait T {\n    /// m\n    fn m(&self);\n}\n'
+              'trait U {\n    /// n\n    fn n(&self);\n}\n'
+              'impl Display for S {\n    /// fmt\n    fn fmt(&self) {}\n}\n'
+              'impl S {\n    /// own\n    fn own(&self) {}\n}\n')
+    assert found('pub/a.rs', source) == [(6, 'doc-comment'), (14, 'doc-comment')]
+
+
+def test_comments_inside_rust_attributes_do_not_crash():
+    source = ('#[/* c */ allow(dead_code)]\nfn f() {}\n#![// c\n allow(x)]\n'
+              '#[/* c */ derive(Parser)]\n/// d\npub struct S;\n#[/* only */]\nfn g() {}\n')
+    assert found('pub/a.rs', source) == [(1, 'suppression-needs-reason'),
+                                         (3, 'suppression-needs-reason')]
+
+
+def test_deep_nesting_does_not_recurse():
+    deep = '[' * 1200 + ']' * 1200
+    assert found('pub/a.ts', f'/** doc */\nexport const x = {deep};\n') == []
+    assert found('a.rs', '#[allow(' + '(' * 1200 + ')' * 1200 + ')]\nfn f() {}\n') == [
+        (1, 'suppression-needs-reason')]

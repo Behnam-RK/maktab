@@ -171,8 +171,12 @@ def todo_markers(rel: str, text: str, config: Config, prose: bool = True) -> lis
     ]
 
 
+# `![alt](path "title")`: a path in <...> may hold spaces, a bare one balanced parentheses.
+# Each run of blanks has one way to match, so a long one without `)` fails in linear time.
 IMAGE_RE = re.compile(
-    r"""!\[(?P<alt>[^\]]*)\]\(\s*<?(?P<target>[^()\s>]+)>?\s*(?:"[^"]*"|'[^']*')?\s*\)"""
+    r"""!\[(?P<alt>[^\]]*)\]\([ \t]*"""
+    r"""(?:<(?P<angled>[^<>\n]+)>|(?P<bare>(?:[^\s()]|\([^\s()]*\))+))"""
+    r"""(?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\)"""
 )
 
 
@@ -181,10 +185,14 @@ def _image_problem(root: Path, rel: str, target: str, opts: dict) -> str | None:
         return None
     name = unquote(target.split('#', 1)[0].split('?', 1)[0])
     base = root if name.startswith('/') else (root / rel).parent
-    path = (base / name.lstrip('/')).resolve()
-    if not path.is_relative_to(root.resolve()) or not path.is_file():
+    try:
+        path = (base / name.lstrip('/')).resolve()
+        found = path.is_relative_to(root.resolve()) and path.is_file()
+        size = path.stat().st_size / 1024 if found else 0.0
+    except (OSError, ValueError):  # a NUL byte, a name too long
+        found = False
+    if not found:
         return f'image {target} — no such file'
-    size = path.stat().st_size / 1024
     if size > opts['max_kb']:
         return f'image {target} is {size:.0f} KB (max {opts["max_kb"]})'
     suffix = path.suffix.lstrip('.').lower()
@@ -200,10 +208,11 @@ def image_findings(root: Path, rel: str, text: str, config: Config) -> list[Find
     out: list[Finding] = []
     for lineno, line in unfenced_lines(text):
         for match in IMAGE_RE.finditer(INLINE_CODE_RE.sub('', line)):
+            target = match.group('angled') or match.group('bare')
             if not match.group('alt').strip():
                 out.append(Finding(rel, lineno, rule.id, rule.severity,
-                                   f'image {match.group("target")} has no alt text'))
-            problem = _image_problem(root, rel, match.group('target'), rule.opts)
+                                   f'image {target} has no alt text'))
+            problem = _image_problem(root, rel, target, rule.opts)
             if problem:
                 out.append(Finding(rel, lineno, rule.id, rule.severity, problem))
     return out

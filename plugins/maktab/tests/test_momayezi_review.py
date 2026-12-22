@@ -312,3 +312,25 @@ def test_no_rules_flag_without_a_readable_rules_file(tmp_path, files, note):
     assert '--rules' not in proc.calls[-1]['argv'][2]
     assert (note in got.get('notes', [])) if note else not any(
         n.startswith('rules:') for n in got.get('notes', []))
+
+
+@pytest.mark.parametrize('plant', ['link-dir', 'link-file', 'file', 'dir'])
+def test_a_planted_momayezi_dir_is_replaced(tmp_path, plant):
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    work = tmp_path / 'work'
+    work.mkdir()
+    meta = work / '.momayezi'
+    if plant == 'link-dir':
+        meta.symlink_to(outside)
+    elif plant == 'file':
+        meta.write_text('x')
+    else:
+        meta.mkdir()
+        if plant == 'link-file':
+            (meta / 'rules.md').symlink_to(outside / 'sink')
+    client, _ = gh({('GET', PULL): pull()})
+    proc = Shows({'.momayezi.toml': 'rules_file = "r.md"\n', 'r.md': '- check\n'})
+    review.review(client, Target(pr=4), HEAD, '', work, proc, {}, memory=False)
+    assert not meta.is_symlink() and (meta / 'rules.md').read_text() == '- check\n'
+    assert not (meta / 'rules.md').is_symlink() and list(outside.iterdir()) == []

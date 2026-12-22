@@ -36,17 +36,33 @@ def is_directive(body: str, patterns: list[str]) -> bool:
     return any(re.match(pattern, text) for pattern in patterns)
 
 
+# One comment can stack suppressions (`# noqa: E501  # type: ignore[x]`): each is judged
+# on its own segment, so one's rule list is never the other's reason. A segment that is
+# plain text (`# type: ignore[x]  # the stub is wrong`) is the reason of the one before.
+SEGMENT_RE = re.compile(r'(?:^|\s)(?:#|//)')
+
+
+def _suppression(segment: str) -> re.Match[str] | None:
+    return next((m for p in SUPPRESSIONS if (m := p.search(segment))), None)
+
+
 def _missing_reason(body: str) -> str | None:
-    eslint = ESLINT_RE.search(body)
-    if eslint:
-        reason = eslint.group('rest').partition(' -- ')[2] if ' -- ' in eslint.group('rest') \
-            else ''
-        return None if reason.strip() else eslint.group(0).split()[0]
-    for pattern in SUPPRESSIONS:
-        found = pattern.search(body)
+    pending: str | None = None
+    for segment in SEGMENT_RE.split(body):
+        eslint = ESLINT_RE.search(segment)
+        if eslint:  # eslint's own syntax puts the reason after ` -- `, nowhere else
+            if not eslint.group('rest').partition(' -- ')[2].strip():
+                return eslint.group(0).split()[0]
+            found = None
+        else:
+            found = _suppression(segment)
+        if (found or eslint) and pending:
+            return pending
         if found:
-            return None if found.group('rest').strip(SEPARATORS) else found.group(0).strip()
-    return None
+            pending = None if found.group('rest').strip(SEPARATORS) else found.group(0).strip()
+        elif not eslint and segment.strip(SEPARATORS):
+            pending = None
+    return pending
 
 
 def _strip_block(line: str) -> str:

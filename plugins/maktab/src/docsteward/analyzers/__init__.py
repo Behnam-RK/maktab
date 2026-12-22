@@ -40,13 +40,23 @@ COMMENT_RULES = ('trailing-prose', 'suppression-needs-reason', 'banner')
 LICENSE_RE = re.compile(r'copyright|licen[cs]e|spdx', re.IGNORECASE)
 
 
+# The file's first comments, one adjacent run before any code, if they hold a licence.
+def _license_header(lexed: lexers.Lexed) -> list[lexers.Comment]:
+    first_code = min(lexed.code_lines, default=None)
+    run: list[lexers.Comment] = []
+    for c in lexed.comments:
+        if c.doc or (first_code is not None and c.line > first_code) or (
+                run and c.line != run[-1].end + 1):
+            break
+        run.append(c)
+    return run if any(LICENSE_RE.search(c.body) for c in run) else []
+
+
 def _comment_lines(lexed: lexers.Lexed, directives: list[str]) -> set[int]:
-    first_code = min(lexed.code_lines, default=0)
-    header = [c for c in lexed.comments if not first_code or c.end < first_code]
-    skip_header = any(LICENSE_RE.search(c.body) for c in header)
+    header = _license_header(lexed)
     lines: set[int] = set()
     for c in lexed.comments:
-        if (skip_header and c in header) or commentrules.is_directive(c.body, directives):
+        if c in header or commentrules.is_directive(c.body, directives):
             continue
         lines.update(range(c.line, c.end + 1))
     return lines

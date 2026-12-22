@@ -156,3 +156,61 @@ def test_comment_share_is_quiet_when_off_or_unconfigured():
                      'rules': {'comment-share': {'severity': 'off'}}})
     assert comment_share_findings([('p/a.py', '# c\nx = 1\n')], config) == []
     assert comment_share_findings([('p/a.py', '# c\nx = 1\n')], Config()) == []
+
+
+# --- round-1 review regressions ----------------------------------------------------
+
+
+def test_hcl_interpolation_holds_quotes_and_slashes():
+    lexed = lexers.hashed('url = "${var.e == "prod" ? "https://a" : "b"}" # c\n'
+                          'y = "${replace(x, "#", "")}"\nz = "%{if a}#%{endif}"\n'
+                          'm = "${merge({ a = "#" }, b)}" // d\n', 'tf')
+    assert comments(lexed) == [(1, 1, 'c', True, False), (4, 4, 'd', True, False)]
+    assert lexed.code_lines == {1, 2, 3, 4}
+
+
+def test_yaml_block_scalar_in_a_sequence_entry_ends_at_the_key_column():
+    lexed = lexers.hashed('jobs:\n  - run: |\n      echo a # not\n\n    # explain env\n'
+                          '    env:\n      A: 1 # trailing\n', 'yaml')
+    assert comments(lexed) == [(5, 5, 'explain env', False, False),
+                               (7, 7, 'trailing', True, False)]
+    assert lexed.code_lines == {1, 2, 3, 6, 7}
+
+
+def test_an_empty_yaml_block_scalar_ends_at_once():
+    lexed = lexers.hashed('a: |\nb: 1 # c\n', 'yaml')
+    assert comments(lexed) == [(2, 2, 'c', True, False)]
+
+
+def test_bash_ansi_c_quotes_and_substitutions_in_quotes():
+    lexed = lexers.hashed("echo $'a\\'b' # c\nx=1\n# real\n"
+                          'echo "$(echo "a # b" | tr \'(\' x)" # t\n', 'sh')
+    assert comments(lexed) == [(1, 1, 'c', True, False), (3, 3, 'real', False, False),
+                               (4, 4, 't', True, False)]
+
+
+def test_code_sharing_a_line_with_a_docstring_is_code():
+    lexed = lexers.python('def f(): """one"""\ndef é(): """two""" "more"\n')
+    assert comments(lexed) == [(1, 1, '', False, True), (2, 2, '', False, True)]
+    assert lexed.code_lines == {1, 2}
+    assert lexers.python('"""Only a docstring."""\n').code_lines == frozenset()
+
+
+def test_only_a_leading_license_run_is_skipped():
+    # The docstring and the note after the header count; a later licence mention doesn't
+    # make them a header.
+    [finding] = share({'a.py': '# Copyright 2026 Someone\n# SPDX: MIT\n"""Doc."""\n'
+                               '# note\nx = 1\n# the licence is MIT\n'})
+    assert finding.message == '3 comment lines per 1 code lines (3.00, max 0.0)'
+    [finding] = share({'b.py': '# note\n\n# Copyright\nx = 1\n'})
+    assert finding.message == '2 comment lines per 1 code lines (2.00, max 0.0)'
+
+
+@pytest.mark.parametrize('body, missing', [
+    (' noqa: E501  # type: ignore[x]', 'noqa: E501'),
+    (' type: ignore[x]  # noqa: E501 long url', 'type: ignore[x]'),
+    (' noqa: E501 — long url  # type: ignore[x] — stub', None),
+    (' eslint-disable-line x -- ok // @ts-ignore', '@ts-ignore'),
+])
+def test_stacked_suppressions_are_judged_one_by_one(body, missing):
+    assert commentrules._missing_reason(body) == missing
