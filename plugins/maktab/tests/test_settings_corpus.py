@@ -116,3 +116,31 @@ def test_comment_rules_are_off_by_default(tmp_path, capsys):
     found = check(tmp_path / 'repo', capsys)
     assert not {f['rule'] for f in found['findings']} & {
         'trailing-prose', 'suppression-needs-reason', 'banner'}
+
+
+# --- TS / JS / Rust ------------------------------------------------------------
+
+LANGUAGES_ON = '''
+[typescript]
+enabled = true
+[rust]
+enabled = true
+runtime_surfaced_derives = ["JsonSchema", "Parser", "Args", "Subcommand"]
+[exports]
+paths = ["crates/**", "interfaces/**"]
+[rules.doc-comment]
+severity = "warn"
+[rules.doc-comment-one-line]
+severity = "warn"
+'''
+
+
+def test_tree_sitter_languages_on_the_corpus(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys, LANGUAGES_ON + COMMENT_RULES_ON)
+    assert rules_of(found, 'doc-comment') == [
+        ('crates/core/src/lib.rs', 12), ('interfaces/apps/admin/src/app.ts', 11)]
+    assert rules_of(found, 'doc-comment-one-line') == [
+        ('crates/core/src/lib.rs', 1), ('interfaces/apps/admin/src/app.ts', 1)]
+    assert ('interfaces/apps/admin/src/app.ts', 16) in rules_of(found, 'comment-block')
+    assert ('crates/core/src/lib.rs', 17) in rules_of(found, 'suppression-needs-reason')
+    assert ('interfaces/apps/admin/src/util.js', 1) in rules_of(found, 'banner')

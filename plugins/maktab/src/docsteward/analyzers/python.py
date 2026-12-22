@@ -4,7 +4,7 @@ import ast
 import io
 import tokenize
 
-from ..config import WARN, Config, decorator_matches
+from ..config import WARN, Config, decorator_matches, glob_match
 from ..findings import Finding
 from ..markdown import split_lines
 from .blocks import comment_block_findings
@@ -130,11 +130,16 @@ def comment_runs(source: str, cap: int) -> list[tuple[int, int]]:
     return runs
 
 
+def _public(qname: str) -> bool:
+    return qname == MODULE_SCOPE or not any(part.startswith('_') for part in qname.split('.'))
+
+
 def _docstring_findings(
     rel: str, source: str, baseline: str | None, config: Config
 ) -> list[Finding]:
     rule = config.rule('docstring', rel)
-    if not rule.on:
+    one_line = config.rule('doc-comment-one-line', rel)
+    if not rule.on and not one_line.on:
         return []
     try:
         tree = ast.parse(source, filename=rel)
@@ -154,8 +159,17 @@ def _docstring_findings(
     strict = baseline is None
     exempt = _exempt_qnames(tree, config.runtime_surfaced)
     out: list[Finding] = []
+    exports_here = any(glob_match(rel, pattern) for pattern in config.export_paths)
     for (qname, line), doc in _docstrings(tree).items():
         if (qname, line) in exempt:
+            continue
+        # A public name under [exports] paths keeps a one-line docstring.
+        if exports_here and _public(qname):
+            if one_line.on and len(doc.strip().splitlines()) > 1:
+                out.append(Finding(rel, line, one_line.id, one_line.severity,
+                                   f'{qname} docstring runs past one line — an export gets one'))
+            continue
+        if not rule.on:
             continue
         allowed = config.module_docstring_cap if qname == MODULE_SCOPE else config.docstring_cap
         if allowed and len(doc.splitlines()) <= allowed:

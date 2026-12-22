@@ -4,7 +4,7 @@ from pathlib import PurePosixPath
 
 from ..config import Config
 from ..findings import Finding
-from . import commentrules, comments, lexers, python
+from . import commentrules, comments, lexers, python, treesitter
 
 
 # Suffix to analyzer. This was an if/else because the two entry points had
@@ -20,10 +20,16 @@ DEFAULT = comments.findings_for
 def findings_for(
     rel: str, source: str, baseline: str | None, config: Config
 ) -> list[Finding]:
-    suffix = PurePosixPath(rel).suffix
-    out = BY_SUFFIX.get(suffix, DEFAULT)(rel, source, baseline, config)
+    lexed: lexers.Lexed | None = None
+    grammar = treesitter.grammar_for(rel, config)
+    if grammar:
+        parsed = treesitter.parse(source, grammar)
+        out = treesitter.findings_for(rel, grammar, parsed, config)
+        lexed = parsed.lexed
+    else:
+        out = BY_SUFFIX.get(PurePosixPath(rel).suffix, DEFAULT)(rel, source, baseline, config)
     if any(config.rule(rule, rel).on for rule in COMMENT_RULES):
-        lexed = lex(rel, source, config)
+        lexed = lexed or lex(rel, source, config)
         if lexed is not None:
             out += commentrules.findings_for(rel, lexed, config)
     return out
@@ -35,6 +41,9 @@ COMMENT_RULES = ('trailing-prose', 'suppression-needs-reason', 'banner')
 # The comments of a file whose language tahrir parses, or None. Python honours its kill
 # switch, as its analyzer does.
 def lex(rel: str, source: str, config: Config) -> lexers.Lexed | None:
+    grammar = treesitter.grammar_for(rel, config)
+    if grammar:
+        return treesitter.parse(source, grammar).lexed
     suffix = PurePosixPath(rel).suffix
     if suffix in BY_SUFFIX:
         return lexers.python(source) if config.python_enabled else None
@@ -42,4 +51,4 @@ def lex(rel: str, source: str, config: Config) -> lexers.Lexed | None:
     return lexers.hashed(source, lang) if lang and config.comments_enabled else None
 
 
-__all__ = ['commentrules', 'comments', 'findings_for', 'lex', 'lexers', 'python']
+__all__ = ['commentrules', 'comments', 'findings_for', 'lex', 'lexers', 'python', 'treesitter']

@@ -8,7 +8,7 @@ from collections import Counter as Tally
 from pathlib import Path
 
 from . import __version__, corpus, markdown, scanner
-from .analyzers import findings_for as analyze_code
+from .analyzers import findings_for as analyze_code, treesitter
 from .config import (
     FAIL, RULE_DEFAULTS, WARN, Config, ConfigError, find_config, load as load_config,
 )
@@ -289,6 +289,11 @@ def _run(args, scan: bool) -> int:
     except ConfigError as exc:
         print(f'tahrir: {exc}', file=sys.stderr)
         return 2
+    if config.typescript_enabled or config.rust_enabled:
+        problem = treesitter.missing()
+        if problem:
+            print(f'tahrir: [typescript]/[rust] enabled, but {problem}', file=sys.stderr)
+            return 2
     if scan:
         config = config.for_scan()
 

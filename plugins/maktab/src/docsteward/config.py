@@ -99,6 +99,22 @@ RULE_DEFAULTS: dict[str, dict[str, Any]] = {
         'severity': OFF,
         'help': 'A docstring no runtime surfaces is a comment that costs an import.',
     },
+    'doc-comment': {
+        'severity': OFF,
+        'help': (
+            'A JSDoc /** */ or rustdoc ///, //! no runtime reads is a comment that '
+            'drifts. Allowed when a runtime reads it ([typescript] runtime_surfaced_tags, '
+            '[rust] runtime_surfaced_derives) or it sits on an export (TS export, Rust '
+            'pub) under [exports] paths. Needs tahrir[treesitter] and the language on.'
+        ),
+    },
+    'doc-comment-one-line': {
+        'severity': OFF,
+        'help': (
+            'An export\'s doc comment, or a public Python docstring, under [exports] '
+            'paths gets one line; more is documentation in the wrong place.'
+        ),
+    },
     'comment-block': {
         'severity': WARN,
         'help': 'A long comment block is documentation in the wrong place.',
@@ -287,7 +303,7 @@ RESERVED_KEYS = ('severity', 'help')
 # owns rather than the engine. A key outside this set is a typo that silently
 # did nothing, which is the failure this config surface exists to stop.
 SECTIONS = ('profile', 'defaults', 'overrides', 'exclude', 'rules', 'python',
-            'comments', 'corpus', 'doc-gate', 'totals')
+            'comments', 'corpus', 'doc-gate', 'totals', 'typescript', 'rust', 'exports')
 
 OVERRIDE_KEYS = ('pattern', 'soft', 'hard', 'structure_rules', 'rules', 'status')
 
@@ -304,6 +320,9 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
     'python': ('enabled', 'runtime_surfaced_decorators', 'module_docstring_cap',
                'docstring_cap', 'cli_help_exempts_module'),
     'comments': ('enabled', 'prefixes'),
+    'typescript': ('enabled', 'runtime_surfaced_tags'),
+    'rust': ('enabled', 'runtime_surfaced_derives'),
+    'exports': ('paths',),
     'corpus': ('doc_globs', 'code_globs', 'package_roots', 'package_depth'),
     'doc-gate': DOC_GATE_KEYS,
 }
@@ -647,6 +666,18 @@ class Config:
         self.comment_prefixes.update(_typed('comments', comments, 'prefixes', dict, {}))
 
         self.totals = _entries(data, 'totals', {'path': str, 'max': int})
+
+        # The tree-sitter languages are off until a repo turns them on, so installing the
+        # extra alone changes nothing. TS's table covers JavaScript too.
+        typescript = _section(data, 'typescript')
+        self.typescript_enabled = _typed('typescript', typescript, 'enabled', bool, False)
+        self.typescript_runtime_surfaced_tags = _typed(
+            'typescript', typescript, 'runtime_surfaced_tags', list, [])
+        rust = _section(data, 'rust')
+        self.rust_enabled = _typed('rust', rust, 'enabled', bool, False)
+        self.rust_runtime_surfaced_derives = _typed(
+            'rust', rust, 'runtime_surfaced_derives', list, [])
+        self.export_paths = _typed('exports', _section(data, 'exports'), 'paths', list, [])
 
         corpus = _section(data, 'corpus')
         self.package_roots = _typed('corpus', corpus, 'package_roots', list, [])
