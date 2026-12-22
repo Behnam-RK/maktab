@@ -22,6 +22,8 @@ DEFAULT_SOFT, DEFAULT_HARD = 1000, 1400
 TWO_SEGMENT, ROOT_CHILD = 'two-segment', 'root-child'
 PACKAGE_DEPTHS = (TWO_SEGMENT, ROOT_CHILD)
 
+MAX_WEIGHT = 100
+
 # [adr] bar: hard-to-reverse is today's; binds-and-costly is skills/tahrir/references/adr.md.
 ADR_BARS = ('hard-to-reverse', 'binds-and-costly')
 
@@ -731,6 +733,9 @@ class Config:
             _typed('markdown', md, 'box_drawing_weight', float, Weights().box_drawing),
             _typed('markdown', md, 'table_cell_prose_words', int, 0),
         )
+        for key in ('mermaid_weight', 'box_drawing_weight'):
+            if md.get(key, 0) > MAX_WEIGHT:  # 1e308 loads, then overflows a count to inf
+                raise ConfigError(f'[markdown]: {key} must be at most {MAX_WEIGHT}')
 
         corpus = _section(data, 'corpus')
         self.package_roots = _typed('corpus', corpus, 'package_roots', list, [])

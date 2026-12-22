@@ -6,6 +6,9 @@ from docsteward import corpus
 from docsteward.markdown import (
     CODE,
     FRONT,
+    WEIGHT,
+    Weights,
+    fence_weights,
     HEADING,
     PROSE,
     analyze,
@@ -161,3 +164,12 @@ def test_an_empty_body_status_is_no_status():
 
 def test_a_status_line_inside_a_fence_is_sample_content():
     assert doc_status('```md\n**Status:** Accepted\n```\n') is None
+
+
+def test_fence_weights_reprice_only_mermaid_and_box_fences():
+    segments = doc('```py\nx = 1\n```\n\n```mermaid\ngraph\n```\n\n```text\n┌──┐\n```\n').segments
+    assert fence_weights(segments, Weights()) == {}
+    got = fence_weights(segments, Weights(mermaid=0.1, box_drawing=WEIGHT[CODE]))
+    assert sorted(got) == [5, 6, 7] and set(got.values()) == {0.1}
+    got = fence_weights(segments, Weights(mermaid=WEIGHT[CODE], box_drawing=1.0))
+    assert sorted(got) == [9, 10, 11]

@@ -212,8 +212,13 @@ def unfenced_lines(text: str) -> Iterator[tuple[int, str]]:
 # segment groups as before and counts the same.
 def fence_weights(segments: list[Segment], weights: Weights) -> dict[int, float]:
     out: dict[int, float] = {}
+    if weights.mermaid == weights.box_drawing == WEIGHT[CODE]:
+        return out
+    by_line: dict[int, list[Segment]] = {}
+    for seg in segments:
+        by_line.setdefault(seg.lineno, []).append(seg)
     for start, end, lang, _ in fences(segments):
-        body = [s for s in segments if start <= s.lineno <= end]
+        body = [s for line in range(start, end + 1) for s in by_line.get(line, ())]
         if lang.split()[0].lower() == 'mermaid':
             weight = weights.mermaid
         elif any(BOX_DRAWING_RE.search(s.text) for s in body):

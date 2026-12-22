@@ -130,8 +130,27 @@ def comment_runs(source: str, cap: int) -> list[tuple[int, int]]:
     return runs
 
 
-def _public(qname: str) -> bool:
-    return qname == MODULE_SCOPE or not any(part.startswith('_') for part in qname.split('.'))
+def _public(qname: str, local: set[str]) -> bool:
+    return qname == MODULE_SCOPE or (
+        qname not in local and not any(part.startswith('_') for part in qname.split('.')))
+
+
+# Definitions inside a function body: local, however public their names look.
+def _locals(tree: ast.Module) -> set[str]:
+    found: set[str] = set()
+
+    def visit(node: ast.AST, prefix: str, in_function: bool):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, Definition):
+                qname = f'{prefix}.{child.name}' if prefix else child.name
+                if in_function:
+                    found.add(qname)
+                visit(child, qname, in_function or not isinstance(child, ast.ClassDef))
+            else:
+                visit(child, prefix, in_function)
+
+    visit(tree, '', False)
+    return found
 
 
 def _docstring_findings(
@@ -160,11 +179,12 @@ def _docstring_findings(
     exempt = _exempt_qnames(tree, config.runtime_surfaced)
     out: list[Finding] = []
     exports_here = any(glob_match(rel, pattern) for pattern in config.export_paths)
+    local = _locals(tree) if exports_here else set()
     for (qname, line), doc in _docstrings(tree).items():
         if (qname, line) in exempt:
             continue
         # A public name under [exports] paths keeps a one-line docstring.
-        if exports_here and _public(qname):
+        if exports_here and _public(qname, local):
             if one_line.on and len(doc.strip().splitlines()) > 1:
                 out.append(Finding(rel, line, one_line.id, one_line.severity,
                                    f'{qname} docstring runs past one line — an export gets one'))

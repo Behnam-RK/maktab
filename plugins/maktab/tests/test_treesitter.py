@@ -288,3 +288,42 @@ def test_deep_nesting_does_not_recurse():
     assert found('pub/a.ts', f'/** doc */\nexport const x = {deep};\n') == []
     assert found('a.rs', '#[allow(' + '(' * 1200 + ')' * 1200 + ')]\nfn f() {}\n') == [
         (1, 'suppression-needs-reason')]
+
+
+# --- round-2 review regressions ----------------------------------------------------
+
+
+@pytest.mark.parametrize('source', [
+    'export declare class Foo {\n  /** Bar. */\n  bar(): void;\n}\n',
+    'export declare interface I {\n  /** X. */\n  x: number;\n}\n',
+    'export declare namespace N {\n  /** F. */\n  function f(): void;\n}\n',
+    'export type P = {\n  /** X. */\n  x: number;\n};\n',
+    "declare module 'x' {\n  /** F. */\n  export function f(): void;\n}\n",
+    'export const C = class {\n  /** M. */\n  m() {}\n};\n',
+    '/** G. */\ndeclare const g: number;\n',
+])
+def test_ts_ambient_and_type_members_of_exports_are_exports(source):
+    assert found('pub/a.d.ts' if 'declare' in source else 'pub/a.ts', source) == []
+
+
+def test_a_local_namespace_and_object_member_are_not_exports():
+    source = ('namespace M {\n  /** f */\n  function f() {}\n}\n'
+              'export const o = {\n  /** a */\n  a: 1,\n};\n')
+    assert found('pub/a.ts', source) == [(2, 'doc-comment'), (6, 'doc-comment')]
+
+
+def test_naming_a_deeply_nested_target_is_linear():
+    import time
+    source = 'x = ' + 'f(/** d */ ' * 3000 + '1' + ')' * 3000 + ';\n'
+    start = time.monotonic()
+    found('a.ts', source)
+    assert time.monotonic() - start < 5
+
+
+def test_python_definitions_inside_a_function_are_not_exports():
+    source = ('def api():\n    """One."""\n\n    def helper():\n        """A.\n\n        B.\n'
+              '        """\n    return helper\n\n\nclass K:\n    class Inner:\n'
+              '        """X.\n\n        Y.\n        """\n')
+    settings = Config(tomllib.loads(ON + '[rules.docstring]\nseverity = "fail"\n'))
+    assert found('pub/m.py', source, settings) == [(4, 'docstring'),
+                                                   (13, 'doc-comment-one-line')]

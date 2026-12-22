@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from collections.abc import Iterator
 from functools import cache
 from pathlib import PurePosixPath
 from typing import Any, NamedTuple
@@ -164,7 +165,8 @@ def _ancestor(node: Any, types: tuple[str, ...]) -> Any:
 # other node (a function body, an object literal) means it is local.
 JS_MEMBER_OF = {'class_body', 'class_declaration', 'abstract_class_declaration', 'class',
                 'interface_body', 'interface_declaration', 'object_type', 'enum_body',
-                'enum_declaration'}
+                'enum_declaration', 'type_alias_declaration', 'ambient_declaration',
+                'variable_declarator', 'lexical_declaration', 'variable_declaration'}
 JS_MODULES = ('internal_module', 'module')
 
 
@@ -199,7 +201,13 @@ def _js_exported(target: Any, names: set[str]) -> bool:
             node = module  # exported from a namespace: as exported as the namespace
             continue
         if parent.type == 'program':
-            return _name(node) in names
+            # A top-level `declare ...` is global: as visible as an export.
+            return node.type == 'ambient_declaration' or _name(node) in names
+        module = parent.parent if parent.type == 'statement_block' else None
+        if module is not None and module.type in JS_MODULES and \
+                module.parent.type == 'ambient_declaration':
+            node = module  # a `declare namespace` exports every member
+            continue
         if parent.type not in JS_MEMBER_OF and parent.type != 'export_statement':
             return False
         node = parent
@@ -262,15 +270,14 @@ def _attribute_path(item: Any) -> str:
     return _text(path) if path is not None else ''
 
 
-# Every named descendant, in source order; iterative, since a hostile file nests deep.
-def _leaves(node: Any) -> list[Any]:
-    out = []
+# Every named descendant, in source order, lazily: a hostile file nests deep, and a
+# caller after the first identifier stops there.
+def _leaves(node: Any) -> Iterator[Any]:
     stack = list(reversed(node.named_children))
     while stack:
         child = stack.pop()
-        out.append(child)
+        yield child
         stack.extend(reversed(child.named_children))
-    return out
 
 
 def _runtime_read(grammar: str, node: Any, target: Any, config: Config) -> bool:

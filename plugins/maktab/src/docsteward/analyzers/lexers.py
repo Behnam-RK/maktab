@@ -40,7 +40,7 @@ def _docstring_spans(source: str) -> list[tuple[Position, Position]]:
         tree = ast.parse(source)
     except SyntaxError:
         return []
-    lines = source.splitlines()
+    lines = io.StringIO(source).readlines()  # the lines ast and tokenize number
 
     def at(line: int, byte: int) -> Position:  # ast counts UTF-8 bytes, tokenize characters
         return line, len(lines[line - 1].encode()[:byte].decode(errors='ignore'))
@@ -78,7 +78,8 @@ def python(source: str) -> Lexed | None:
     return Lexed(comments, frozenset(code))
 
 
-BLOCK_SCALAR_RE = re.compile(r'(?:^|[:\s-])\s*[|>][-+0-9]*\s*(?:#.*)?$')
+# One way to start per run of blanks, so a long run is not rescanned from each blank.
+BLOCK_SCALAR_RE = re.compile(r'(?:^|[:-]|(?<!\s)\s)\s*[|>][-+0-9]*\s*(?:#.*)?$')
 # Where a YAML line's node starts: past its indent and any `- ` sequence entries.
 YAML_NODE_RE = re.compile(r'^\s*(?:-\s+)*')
 # Strings and what nests inside them, by what opens them: `$'..'` is bash's escaping quote;
@@ -150,6 +151,8 @@ class _Scan:
                 self.stack.append(nested[1])
                 return 2
             return 1
+        if top == '(' and ch == '#' and (i == 0 or line[i - 1].isspace()):
+            return len(line) - i  # a comment inside $(..): its quotes are prose
         if ch == CLOSES[top]:
             self.stack.pop()
         elif ch == top:
@@ -224,7 +227,10 @@ class _Scan:
     def _after_code(self, line: str, lineno: int, lines: list[str]) -> None:
         if self.lang == 'yaml':
             if BLOCK_SCALAR_RE.search(line) and not self.stack:
-                self.block_indent = len(YAML_NODE_RE.match(line).group())
+                node = YAML_NODE_RE.match(line).group()
+                # `- |`: the scalar is the entry itself, so its parent is the dash's column.
+                entry = '-' in node and line[len(node):len(node) + 1] in '|>'
+                self.block_indent = len(node.rstrip()) - 1 if entry else len(node)
             return
         tag = _heredoc_tag(line, '#')
         if tag is not None and any(rest.strip() == tag for rest in lines[lineno:]):

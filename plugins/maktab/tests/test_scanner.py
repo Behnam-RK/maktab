@@ -262,3 +262,17 @@ def test_a_long_blank_run_in_an_image_fails_fast():
     start = time.monotonic()
     assert not scanner.IMAGE_RE.search('![a](x' + ' ' * 100_000 + 'y')
     assert time.monotonic() - start < 1
+
+
+def test_an_image_symlink_loop_is_no_such_file(tmp_path):
+    (tmp_path / 'a.png').symlink_to(tmp_path / 'a.png')
+    config = Config({'rules': {'image': {'severity': 'warn'}}})
+    [finding] = scanner.image_findings(tmp_path, 'a.md', '![a](a.png)\n', config)
+    assert finding.message == 'image a.png — no such file'
+
+
+def test_a_line_of_image_openers_fails_fast():
+    import time
+    start = time.monotonic()
+    list(scanner.IMAGE_RE.finditer('![' * 20_000))
+    assert time.monotonic() - start < 1

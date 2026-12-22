@@ -567,3 +567,9 @@ def test_adr_bar_defaults_to_today_and_is_validated():
 def test_nan_and_inf_are_refused_at_load(data):
     with pytest.raises(ConfigError, match='must be a number'):
         Config(data)
+
+
+def test_a_huge_weight_is_refused_at_load():
+    with pytest.raises(ConfigError, match='mermaid_weight must be at most 100'):
+        Config({'markdown': {'mermaid_weight': 1e308}})
+    assert Config({'markdown': {'box_drawing_weight': 100}}).markdown_weights.box_drawing == 100

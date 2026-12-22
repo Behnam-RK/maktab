@@ -214,3 +214,29 @@ def test_only_a_leading_license_run_is_skipped():
 ])
 def test_stacked_suppressions_are_judged_one_by_one(body, missing):
     assert commentrules._missing_reason(body) == missing
+
+
+# --- round-2 review regressions ----------------------------------------------------
+
+
+def test_a_block_scalar_that_is_the_sequence_entry():
+    lexed = lexers.hashed('command:\n  - /bin/sh\n  - |\n    # not a comment\n    echo hi\n'
+                          '  # after\n- >-\n  # x\n', 'yaml')
+    assert comments(lexed) == [(6, 6, 'after', False, False)]
+
+
+def test_a_comment_inside_a_command_substitution_hides_its_quotes():
+    lexed = lexers.hashed('x="$(\n  # don\'t\n  echo hi\n)"\n# real\n', 'sh')
+    assert comments(lexed) == [(5, 5, 'real', False, False)]
+
+
+def test_docstring_columns_survive_a_form_feed_and_line_separator():
+    lexed = lexers.python('x = 1\n\x0c\ns = "a\u2028b"\ndef f():\n    """Doc."""\n')
+    assert lexed.code_lines == {1, 3, 4}
+
+
+def test_a_long_blank_run_in_yaml_is_linear():
+    import time
+    start = time.monotonic()
+    lexers.hashed('a: b\n' + ' ' * 40_000 + 'x\n', 'yaml')
+    assert time.monotonic() - start < 1

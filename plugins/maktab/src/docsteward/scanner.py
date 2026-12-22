@@ -174,7 +174,7 @@ def todo_markers(rel: str, text: str, config: Config, prose: bool = True) -> lis
 # `![alt](path "title")`: a path in <...> may hold spaces, a bare one balanced parentheses.
 # Each run of blanks has one way to match, so a long one without `)` fails in linear time.
 IMAGE_RE = re.compile(
-    r"""!\[(?P<alt>[^\]]*)\]\([ \t]*"""
+    r"""!\[(?P<alt>[^\[\]]*)\]\([ \t]*"""
     r"""(?:<(?P<angled>[^<>\n]+)>|(?P<bare>(?:[^\s()]|\([^\s()]*\))+))"""
     r"""(?:[ \t]+(?:"[^"]*"|'[^']*'))?[ \t]*\)"""
 )
@@ -189,7 +189,7 @@ def _image_problem(root: Path, rel: str, target: str, opts: dict) -> str | None:
         path = (base / name.lstrip('/')).resolve()
         found = path.is_relative_to(root.resolve()) and path.is_file()
         size = path.stat().st_size / 1024 if found else 0.0
-    except (OSError, ValueError):  # a NUL byte, a name too long
+    except (OSError, RuntimeError, ValueError):  # NUL, too long, a symlink loop (3.12)
         found = False
     if not found:
         return f'image {target} — no such file'
