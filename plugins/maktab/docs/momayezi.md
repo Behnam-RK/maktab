@@ -25,15 +25,16 @@ plans and specs work too.
   [lenses.md](../skills/momayezi/references/lenses.md), so local runs and CI agree;
   capped at `momayezi_max_reviewers` (default 2), highest risk first. `--lenses`
   overrides and is never trimmed. `docs` uses `tahrir scan` when it is on PATH.
+  `.momayezi.toml`'s `rules_file` adds an untrimmed `rules` lens: that file's checks.
 - **Findings** carry `file:line`, quoted evidence, severity and confidence;
   below 80 is dropped unless critical. Critical, major and minor get fixed; nits are offered
   at the end. `--verify` adds a verifier pass before fixes.
 - **Ledger**: typed JSON ([ledger.schema.json](../skills/momayezi/references/ledger.schema.json)),
-  the one thing reviewers, the remote reviewer and the editor exchange.
+  all that reviewers, remote or local, and the editor exchange.
 - **Gate**: for code, the project's check/test command is run as a baseline
   and after every round. Red blocks a clean stop.
-- **Disputes**: the editor may decline a finding with evidence; a reviewer
-  re-raises only with new evidence; anything left goes to you.
+- **Disputes**: the editor declines a finding with evidence, a reviewer
+  re-raises only with new evidence, the rest goes to you.
 
 ## Smart
 
@@ -42,9 +43,8 @@ without reading the diff, and without counting generated or lock files: a
 four-tier table sets reviewers and rounds, and a
 path matching the `security` rule bumps one tier. A small, mechanical change
 reviews on `sonnet`. With a `floor>ceiling` model (or `base>escalated`
-effort) setting, a Large/Max or risky change moves up to the second, and the
-announcement and ledger notes say why. Explicit flags win; tiers live in
-[smart.md](../skills/momayezi/references/smart.md).
+effort) setting, a Large/Max or risky change moves up to the second. Tiers
+live in [smart.md](../skills/momayezi/references/smart.md).
 
 ## Review-only
 
@@ -64,7 +64,8 @@ claude -p "/maktab:momayezi --review-only --base … --head … --ledger … --i
 
 `--setting-sources user` keeps a PR's `env` and `apiKeyHelper` from running,
 and drops its `CLAUDE.md`; the project memory comes back from the base
-branch instead, so a PR can't rewrite its reviewer's rules.
+branch instead, so a PR can't rewrite its reviewer's rules; so does
+`rules_file`, as `--rules`.
 
 Reviewers get `Execution: off`, as with `--no-exec`. `dontAsk` denies reads
 outside the checkout, so on the runner:

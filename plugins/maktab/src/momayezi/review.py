@@ -11,6 +11,7 @@ import os
 import posixpath
 import re
 import subprocess
+import tomllib
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from . import ledger as ledgers
 from . import poll
 from .github import Gh, Target
 from .post import place
-from .protocol import REVIEWER_MARKER
+from .protocol import CONFIG_FILE, REVIEWER_MARKER
 
 Proc = Callable[..., str]
 SECRETS = ('GH_TOKEN', 'GITHUB_TOKEN')
@@ -126,6 +127,31 @@ def imports(text: str) -> list[str]:
     return [m.rstrip('.,;:!?') for m in IMPORT.findall(CODE.sub('', text))]
 
 
+def _inside(path: str) -> bool:
+    return not (path.startswith(('~', '/')) or path == '..' or path.startswith('../'))
+
+
+def rules_file(proc: Proc, where: str, rev: str) -> tuple[str, list[str]]:
+    """The text of `.momayezi.toml`'s `rules_file`, both as of `rev`, so a change can't rewrite
+    its own reviewer's rules; with notes for what was skipped."""
+    def show(path: str) -> str:
+        return proc(['git', '-C', where, 'show', f'{rev}:{path}'], check=False)
+    raw = show(CONFIG_FILE)
+    if not raw.strip():
+        return '', []
+    try:
+        name = tomllib.loads(raw).get('rules_file')
+    except tomllib.TOMLDecodeError:
+        return '', [f'rules: {CONFIG_FILE} at the base does not parse']
+    if not name:
+        return '', []
+    path = posixpath.normpath(str(name))
+    if not _inside(path):
+        return '', [f'rules: skipped {name}, outside the checkout']
+    text = show(path)
+    return (text, []) if text.strip() else ('', [f'rules: {path} not found at the base'])
+
+
 def project_memory(proc: Proc, where: str, rev: str) -> tuple[str, list[str]]:
     """CLAUDE.md, else AGENTS.md, with its imports, as of `rev`: the repo's rules as merged, so
     a change can't rewrite its own reviewer's. Imports stay inside the checkout."""
@@ -143,7 +169,7 @@ def project_memory(proc: Proc, where: str, rev: str) -> tuple[str, list[str]]:
         parts.append(f'<!-- {path} -->\n{text.rstrip()}\n')
         for name in imports(text) if hops < MEMORY_HOPS else ():
             child = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
-            if name.startswith(('~', '/')) or child == '..' or child.startswith('../'):
+            if name.startswith(('~', '/')) or not _inside(child):
                 notes.append(f'project memory: skipped @{name}, outside the checkout')
             elif child not in seen and (body := show(child)).strip():
                 visit(child, body, hops + 1)
@@ -222,6 +248,11 @@ def review(gh: Gh, target: Target, head: str, prior: str, workdir: Path, proc: P
     if intent:
         (meta / 'intent.md').write_text(intent, encoding='utf-8')
         args += ['--intent', '.momayezi/intent.md']
+    checks, notes_on_rules = rules_file(proc, str(workdir), tip)
+    notes += notes_on_rules
+    if checks:
+        (meta / 'rules.md').write_text(checks, encoding='utf-8')
+        args += ['--rules', '.momayezi/rules.md']
     rules, more = project_memory(proc, str(workdir), tip) if memory else ('', [])
     notes += more
     # --setting-sources user: a project's env and apiKeyHelper run despite managed settings. It

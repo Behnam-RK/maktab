@@ -34,7 +34,7 @@
   },
   "definitions": {
     "lens": {
-      "enum": ["correctness", "security", "spec-fit", "simplicity", "tests", "performance", "docs", "accuracy", "clarity"]
+      "enum": ["correctness", "security", "spec-fit", "simplicity", "tests", "performance", "docs", "accuracy", "clarity", "rules"]
     },
     "finding": {
       "type": "object",

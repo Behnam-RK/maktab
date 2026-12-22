@@ -2,7 +2,7 @@
 
 ```
 --review-only --base <sha> --head <sha> [--ledger <file>] [--intent <file>] [--json]
-              [--lenses a,b] [--model m] [--max-reviewers n] [--verify]
+              [--rules <file>] [--lenses a,b] [--model m] [--max-reviewers n] [--verify]
 ```
 
 One review round and no edits. This is what the remote `momayezi` check run
@@ -30,7 +30,9 @@ even on a Small docs-only diff.
 1. **Target**: `<base>..<head>`. For smart, measure with
    `git diff --numstat <base> <head>`, skipping generated files (smart.md). Choose lenses from
    `git diff --name-only <base> <head>` (smart.md, lenses.md). Always use the
-   full target for this, even when a ledger is given.
+   full target for this, even when a ledger is given. Add the `rules` lens
+   only for `--rules` (its file is the lens's rules file): never read
+   `.momayezi.toml` from the checkout, which is the change under review.
 2. **Intent**: read `--intent`. If it is missing or unreadable, review against
    the repo's rules (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) and add the
    note `no intent brief`.

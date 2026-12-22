@@ -31,6 +31,17 @@ docs      \.(md|mdx|rst)$|(^|/)docs?/|(^|/)(cli|cmd|bin)(/|\.)|config|settings|\
 4. **Cap**: keep the first `max_reviewers` in this order: security,
    correctness, accuracy, spec-fit, tests, docs, clarity. Smart never trims
    this set.
+5. **Rules**: when the repo names a rules file, add the `rules` lens on top;
+   no cap trims it. Locally the file is `.momayezi.toml`'s `rules_file`; in
+   review-only mode only `--rules` gives it.
+
+## rules
+
+The repo's own checks, from the rules file you are given: read it in full and
+hold the target against each check it states. A finding quotes the check it
+fails. Flag only; never write the docs a check asks for. Not: anything the
+file doesn't state.
+Severity: the file's, else major for a broken requirement and minor otherwise.
 
 ## correctness
 

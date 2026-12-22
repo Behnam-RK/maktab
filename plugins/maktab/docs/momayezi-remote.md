@@ -58,8 +58,9 @@ the image): older ones post under the old names, so a round just times out.
 
 `.momayezi.toml` is trusted like the repo's code: it can point `kubectl` at a
 context and a template, and pick the branch gh-dispatch runs as. Setting the backend in the env or
-`momayezi_reviewer_backend` to `gh-label` leaves the file unread; k8s-job
-always takes `[k8s]` from it, and gh-dispatch its `dispatch_ref`.
+`momayezi_reviewer_backend` to `gh-label` leaves it unread by the editor; k8s-job
+always takes `[k8s]` from it, and gh-dispatch its `dispatch_ref`. The reviewer, on
+every backend, reads only its `rules_file`, from the base branch.
 
 **Cost:** Claude tokens dominate, the same on every backend.
 - Hosted Actions jobs bill each job rounded up to the minute. With

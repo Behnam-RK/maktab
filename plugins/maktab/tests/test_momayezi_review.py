@@ -215,7 +215,8 @@ def test_project_memory_falls_back_to_agents_md_is_capped_and_can_be_off(tmp_pat
     proc = Repo({'structured_output': sample()}, files={'AGENTS.md': 'rules'})
     review.review(client, Target(pr=4), HEAD, '', tmp_path, proc, {}, memory=False)
     assert '--append-system-prompt' not in proc.calls[-1]['argv']
-    assert not [c for c in proc.calls if 'show' in c['argv']]
+    # Only the rules file is still looked for: memory=False is about CLAUDE.md and AGENTS.md.
+    assert [c['argv'][-1] for c in proc.calls if 'show' in c['argv']] == [f'{TIP}:.momayezi.toml']
 
 
 def test_a_usage_limit_is_its_own_failure(tmp_path):
@@ -269,3 +270,45 @@ def test_run_proc_passes_stdin(monkeypatch):
         return subprocess.CompletedProcess(argv, 0, 'id', '')
     monkeypatch.setattr(subprocess, 'run', done)
     assert review.run_proc(['git', 'patch-id'], stdin='diff') == 'id' and seen['input'] == 'diff'
+
+
+class Shows(Proc):
+    """A Proc whose `git show <rev>:<path>` answers from `files`."""
+
+    def __init__(self, files, claude=None):
+        super().__init__(claude or {'structured_output': sample()})
+        self.files = files
+
+    def __call__(self, argv, cwd=None, env=None, check=True):
+        if argv[0] == 'git' and 'show' in argv:
+            self.calls.append({'argv': argv, 'cwd': cwd, 'env': env, 'check': check})
+            return self.files.get(argv[-1].split(':', 1)[1], '')
+        return super().__call__(argv, cwd, env, check)
+
+
+def test_the_rules_file_comes_from_the_base_and_adds_the_flag(tmp_path):
+    client, _ = gh({('GET', PULL): pull()})
+    proc = Shows({'.momayezi.toml': 'rules_file = "docs/conventions.md"\n',
+                  'docs/conventions.md': '- ADR bar\n'})
+    review.review(client, Target(pr=4), HEAD, '', tmp_path, proc, {}, memory=False)
+    shown = [c['argv'][-1] for c in proc.calls if c['argv'][0] == 'git' and 'show' in c['argv']]
+    assert shown == [f'{TIP}:.momayezi.toml', f'{TIP}:docs/conventions.md']
+    assert proc.calls[-1]['argv'][2].endswith('--rules .momayezi/rules.md')
+    assert (tmp_path / '.momayezi/rules.md').read_text() == '- ADR bar\n'
+
+
+@pytest.mark.parametrize('files, note', [
+    ({}, None),
+    ({'.momayezi.toml': 'backend = "gh-label"\n'}, None),
+    ({'.momayezi.toml': 'rules_file = \n'}, 'rules: .momayezi.toml at the base does not parse'),
+    ({'.momayezi.toml': 'rules_file = "../secrets.md"\n'}, 'rules: skipped ../secrets.md, outside the checkout'),
+    ({'.momayezi.toml': 'rules_file = "/etc/x"\n'}, 'rules: skipped /etc/x, outside the checkout'),
+    ({'.momayezi.toml': 'rules_file = "docs/gone.md"\n'}, 'rules: docs/gone.md not found at the base'),
+])
+def test_no_rules_flag_without_a_readable_rules_file(tmp_path, files, note):
+    client, _ = gh({('GET', PULL): pull()})
+    proc = Shows(files)
+    got = review.review(client, Target(pr=4), HEAD, '', tmp_path, proc, {}, memory=False)
+    assert '--rules' not in proc.calls[-1]['argv'][2]
+    assert (note in got.get('notes', [])) if note else not any(
+        n.startswith('rules:') for n in got.get('notes', []))
