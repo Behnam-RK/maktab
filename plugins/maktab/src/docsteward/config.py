@@ -104,6 +104,34 @@ RULE_DEFAULTS: dict[str, dict[str, Any]] = {
         'help': 'A long comment block is documentation in the wrong place.',
         'max_lines': 3,
     },
+    'trailing-prose': {
+        'severity': OFF,
+        'help': (
+            'A comment after code is prose squeezed beside it; it belongs on the line '
+            'above. A directive (noqa, type: ignore, eslint-disable, shellcheck …) is '
+            'exempt: directives are regexes matched at the comment\'s start.'
+        ),
+        'directives': [
+            r'noqa\b', r'(type|ty|pyright|mypy):', r'pylint:', r'fmt:\s*(skip|off|on)\b',
+            r'isort:', r'nosec\b', r'pragma\b', r'eslint-', r'@ts-', r'prettier-ignore',
+            r'shellcheck\b', r'rubocop:', r'tflint-ignore', r'kcov-ignore', r'gitleaks:allow',
+            r'NOSONAR', r'(istanbul|c8|v8) ignore', r'biome-ignore', r'deno-lint-ignore',
+            r'codespell:ignore', r'yamllint ', r'checkov:skip', r'(tfsec|trivy):ignore',
+        ],
+    },
+    'suppression-needs-reason': {
+        'severity': OFF,
+        'help': (
+            'A bare suppression (`# noqa: BLE001`, `type: ignore[...]`, '
+            '`eslint-disable-line x`, `#[allow(...)]`) hides why the rule is wrong here. '
+            'Text after it is the reason: `# noqa: BLE001 — reason`, eslint\'s '
+            '`-- reason`, Rust\'s `reason = "..."`.'
+        ),
+    },
+    'banner': {
+        'severity': OFF,
+        'help': 'A decorative separator comment (# -----, // ====, boxed headers) is noise.',
+    },
     'stale-file-ref': {
         'severity': WARN,
         'help': (
@@ -244,6 +272,13 @@ _SHAPES = {
 }
 
 
+# Knobs holding regexes, and how to list them.
+REGEX_KNOBS = {
+    'allow_pattern': lambda value: [value] if value else [],
+    'directives': lambda value: value,
+}
+
+
 # Declared per rule but not configurable, and not knobs.
 RESERVED_KEYS = ('severity', 'help')
 
@@ -371,10 +406,11 @@ def _check_opts(rule_id: str, configured: dict[str, Any]):
             raise ConfigError(
                 f'[rules.{rule_id}]: {key} must be a list of strings, got {value!r}'
             )
-        # A `*_pattern` knob is a regex, compiled here so a typo fails at load.
-        if key.endswith('_pattern') and value:
+        # Regex knobs compile here, so a typo fails at load. (`*_patterns` knobs elsewhere
+        # hold globs.)
+        for pattern in REGEX_KNOBS.get(key, lambda v: [])(value):
             try:
-                re.compile(value)
+                re.compile(pattern)
             except re.error as exc:
                 raise ConfigError(f'[rules.{rule_id}]: {key} is not a regex: {exc}') from None
 

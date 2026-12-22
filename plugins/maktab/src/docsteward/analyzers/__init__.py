@@ -4,7 +4,7 @@ from pathlib import PurePosixPath
 
 from ..config import Config
 from ..findings import Finding
-from . import comments, python
+from . import commentrules, comments, lexers, python
 
 
 # Suffix to analyzer. This was an if/else because the two entry points had
@@ -21,7 +21,25 @@ def findings_for(
     rel: str, source: str, baseline: str | None, config: Config
 ) -> list[Finding]:
     suffix = PurePosixPath(rel).suffix
-    return BY_SUFFIX.get(suffix, DEFAULT)(rel, source, baseline, config)
+    out = BY_SUFFIX.get(suffix, DEFAULT)(rel, source, baseline, config)
+    if any(config.rule(rule, rel).on for rule in COMMENT_RULES):
+        lexed = lex(rel, source, config)
+        if lexed is not None:
+            out += commentrules.findings_for(rel, lexed, config)
+    return out
 
 
-__all__ = ['comments', 'findings_for', 'python']
+COMMENT_RULES = ('trailing-prose', 'suppression-needs-reason', 'banner')
+
+
+# The comments of a file whose language tahrir parses, or None. Python honours its kill
+# switch, as its analyzer does.
+def lex(rel: str, source: str, config: Config) -> lexers.Lexed | None:
+    suffix = PurePosixPath(rel).suffix
+    if suffix in BY_SUFFIX:
+        return lexers.python(source) if config.python_enabled else None
+    lang = lexers.HASH_FAMILY.get(suffix)
+    return lexers.hashed(source, lang) if lang and config.comments_enabled else None
+
+
+__all__ = ['commentrules', 'comments', 'findings_for', 'lex', 'lexers', 'python']

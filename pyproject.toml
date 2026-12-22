@@ -15,9 +15,16 @@ dependencies = []
 
 [project.optional-dependencies]
 exact = ["tiktoken>=0.9,<1"]
+# The TS/JS/Rust analyzers ([typescript], [rust]); without it tahrir parses Python only.
+treesitter = [
+    "tree-sitter>=0.25,<0.28",
+    "tree-sitter-javascript>=0.23,<0.26",
+    "tree-sitter-typescript>=0.23,<0.24",
+    "tree-sitter-rust>=0.23,<0.25",
+]
 
 [dependency-groups]
-test = ["pytest>=8", "coverage>=7"]
+test = ["pytest>=8", "coverage>=7", "tahrir[treesitter]"]
 
 [project.scripts]
 tahrir = "docsteward.cli:main"

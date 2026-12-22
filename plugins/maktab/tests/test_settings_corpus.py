@@ -86,3 +86,33 @@ def test_totals_are_silent_when_the_rule_is_off(tmp_path, capsys):
     found = check(tmp_path / 'repo', capsys, '[[totals]]\npath = "**/*.md"\nmax = 1\n'
                   '[rules.doc-total]\nseverity = "off"\n')
     assert rules_of(found, 'doc-total') == []
+
+
+# --- comment rules -------------------------------------------------------------
+
+COMMENT_RULES_ON = ''.join(
+    f'[rules.{rule}]\nseverity = "warn"\n'
+    for rule in ('trailing-prose', 'suppression-needs-reason', 'banner')
+)
+
+
+def test_comment_rules_on_python_shell_terraform_and_yaml(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys, COMMENT_RULES_ON)
+    assert rules_of(found, 'trailing-prose') == [
+        ('infra/deploy.sh', 4), ('infra/main.tf', 2), ('infra/values.yaml', 3),
+        ('services/billing/charge.py', 5), ('services/billing/charge.py', 13),
+    ]
+    assert rules_of(found, 'suppression-needs-reason') == [
+        ('infra/deploy.sh', 5), ('services/billing/charge.py', 4),
+        ('services/billing/charge.py', 14),
+    ]
+    assert rules_of(found, 'banner') == [
+        ('infra/deploy.sh', 2), ('infra/main.tf', 1), ('infra/values.yaml', 2),
+        ('services/billing/charge.py', 1), ('services/billing/charge.py', 3),
+    ]
+
+
+def test_comment_rules_are_off_by_default(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys)
+    assert not {f['rule'] for f in found['findings']} & {
+        'trailing-prose', 'suppression-needs-reason', 'banner'}
