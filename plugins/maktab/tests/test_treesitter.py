@@ -355,3 +355,32 @@ def test_stacked_doc_comments_and_many_allows_are_fast():
     found('a.rs', '/// a\n\n' * 1000 + '#[derive(Parser)]\npub struct S;\n')
     found('a.rs', '#[allow(a)] // c\n' * 4000)
     assert time.monotonic() - start < 5
+
+
+# --- final-check regressions -------------------------------------------------------
+
+
+@pytest.mark.parametrize('source, expected', [
+    ('const a = 1;\nnamespace N {\n  export const a = class {\n    /** d */\n    m() {}\n  };\n}\n'
+     'export { a };\n', [(4, 'doc-comment')]),
+    ('namespace N {\n  export const a = class {\n    /** d */\n    m() {}\n  };\n}\n'
+     'export { N };\n', []),
+])
+def test_a_namespace_member_declarator_is_judged_by_the_namespace(source, expected):
+    assert found('pub/a.ts', source) == expected
+
+
+def test_deeply_nested_exported_namespaces_are_fast():
+    import time
+    depth = 200
+    source = ('export namespace A {\n' * depth + '/** d */\nexport function f() {}\n' * depth
+              + '}\n' * depth)
+    start = time.monotonic()
+    assert found('pub/a.ts', source) == []
+    assert time.monotonic() - start < 5
+
+
+def test_python_too_deep_for_the_visitors_is_not_judged():
+    source = 'def f():\n    """Doc."""\n    return ' + 'not ' * 1500 + '1\n'
+    settings = Config(tomllib.loads(ON + '[rules.docstring]\nseverity = "fail"\n'))
+    assert found('a.py', source, settings) == []

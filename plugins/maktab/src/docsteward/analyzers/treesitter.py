@@ -63,8 +63,8 @@ class Parsed(NamedTuple):
     nodes: list[Any]  # the comment nodes, in source order
     root: Any
     lines: list[str]
-    # Each comment's parent, by node id: tree-sitter's Node.parent walks down from the root,
-    # so asking it per comment is quadratic in a deeply nested file.
+    # Every node's parent, by node id: tree-sitter's Node.parent walks down from the root,
+    # so climbing with it is quadratic in a deeply nested file.
     parents: dict[int, Any]
 
 
@@ -104,9 +104,9 @@ def parse(source: str, grammar: str) -> Parsed:
     stack = [(root, None)]
     while stack:
         node, parent = stack.pop()
+        parents[node.id] = parent
         if node.type in COMMENTS:
             nodes.append(node)
-            parents[node.id] = parent
         elif node.child_count == 0:
             start, end = _rows(node)
             code.update(range(start, end + 1))
@@ -167,7 +167,7 @@ class _Siblings:
         self._derives: dict[int, set[str]] = {}
 
     def _of(self, node: Any) -> tuple[list[Any], dict[int, int], list[Any]]:
-        parent = self.parents[node.id] if node.id in self.parents else node.parent
+        parent = self.parents[node.id]
         if parent.id not in self._by_parent:
             kids = parent.named_children
             after: list[Any] = [None] * len(kids)
@@ -232,33 +232,37 @@ def _js_export_names(root: Any) -> set[str]:
     return names
 
 
-def _js_exported(target: Any, names: set[str], parent: Any) -> bool:
-    """`parent` is the target's, known from its comment: a hostile file nests deep, and a
-    local target is then settled without one Node.parent call."""
+def _js_exported(target: Any, names: set[str], parents: dict[int, Any]) -> bool:
+    """Climbs with `parents` (Parsed.parents), never Node.parent: a hostile file nests deep."""
+    def up(node: Any) -> Any:
+        return parents[node.id]
+
     if any(c.type in ('private_property_identifier',) for c in target.children):
         return False
     if any(c.type == 'accessibility_modifier' and _text(c) != 'public' for c in target.children):
         return False
     node, declarator = target, None
     while True:
-        parent = parent if node is target else node.parent
+        parent = up(node)
         if node.type == 'export_statement':
-            module = parent.parent if parent.type == 'statement_block' else None
+            module = up(parent) if parent.type == 'statement_block' else None
             if module is None or module.type not in JS_MODULES:
                 return parent.type == 'program'
             # Exported from a namespace: as exported as the namespace, which a top-level
-            # `namespace N {}` wraps in an expression_statement.
-            node = module.parent if module.parent.type == 'expression_statement' else module
+            # `namespace N {}` wraps in an expression_statement. Its name now decides, not
+            # a declarator's inside it.
+            node = up(module) if up(module).type == 'expression_statement' else module
+            declarator = None
             continue
         if parent.type == 'program':
             # A top-level `declare ...` is global: as visible as an export. In
             # `const a = 1, b = class {}`, the name is the declarator's, not the first.
             name = _text(declarator.child_by_field_name('name')) if declarator else _name(node)
             return node.type == 'ambient_declaration' or name in names
-        holder = parent.parent if parent.type == 'statement_block' else None
+        holder = up(parent) if parent.type == 'statement_block' else None
         if holder is not None and (holder.type == 'ambient_declaration' or (
-                holder.type in JS_MODULES and holder.parent.type == 'ambient_declaration')):
-            node = holder  # `declare global {}` and `declare namespace` export every member
+                holder.type in JS_MODULES and up(holder).type == 'ambient_declaration')):
+            node, declarator = holder, None  # `declare global {}`, `declare namespace`: all out
             continue
         if parent.type not in JS_MEMBER_OF and parent.type != 'export_statement':
             return False
@@ -268,7 +272,8 @@ def _js_exported(target: Any, names: set[str], parent: Any) -> bool:
 
 
 def _pub(item: Any) -> bool:  # None: no owner found, as in a file that doesn't parse
-    return item is not None and any(c.type == 'visibility_modifier' and _text(c) == 'pub' for c in item.children)
+    return item is not None and any(
+        c.type == 'visibility_modifier' and _text(c) == 'pub' for c in item.children)
 
 
 def _rust_owner(node: Any, target: Any) -> Any:
@@ -376,7 +381,7 @@ def doc_findings(rel: str, grammar: str, parsed: Parsed, config: Config) -> list
         if _runtime_read(grammar, node, target, config, siblings):
             continue
         exported = _rust_exported(node, target) if grammar == 'rust' else (
-            target is not None and _js_exported(target, names, parsed.parents[node.id]))
+            target is not None and _js_exported(target, names, parsed.parents))
         if exported and exports_here:
             lines = [ln for ln in comment.body.splitlines() if ln.strip().strip('*').strip()]
             if one_line.on and len(lines) > 1:

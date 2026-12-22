@@ -156,6 +156,17 @@ def _locals(tree: ast.Module) -> set[str]:
 def _docstring_findings(
     rel: str, source: str, baseline: str | None, config: Config
 ) -> list[Finding]:
+    # ast.parse takes nesting that the recursive visitors below (_docstrings,
+    # _exempt_qnames, _locals) can't: such a file can't be judged, as one that won't parse.
+    try:
+        return _judge_docstrings(rel, source, baseline, config)
+    except RecursionError:
+        return []
+
+
+def _judge_docstrings(
+    rel: str, source: str, baseline: str | None, config: Config
+) -> list[Finding]:
     rule = config.rule('docstring', rel)
     one_line = config.rule('doc-comment-one-line', rel)
     if not rule.on and not one_line.on:

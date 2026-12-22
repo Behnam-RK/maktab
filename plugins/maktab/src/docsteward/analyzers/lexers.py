@@ -68,13 +68,13 @@ def python(source: str) -> Lexed | None:
     doc_end: Position = (0, 0)
     for tok in tokens:
         line = tok.start[0]
+        # A docstring's span starts at its first token, which is `(` when it is wrapped.
+        doc_end = ends.get(tok.start, doc_end)
         if tok.type == tokenize.COMMENT:
             if not (line == 1 and tok.string.startswith('#!')):
                 comments.append(Comment(line, line, tok.string[1:], line in code))
-        elif tok.type == tokenize.STRING and (tok.start in ends or tok.end <= doc_end):
-            # A docstring is a comment; code on its lines still counts.
-            doc_end = ends.get(tok.start, doc_end)
-            continue
+        elif tok.type == tokenize.STRING and tok.end <= doc_end:
+            continue  # a docstring is a comment; code on its lines still counts
         elif tok.type not in _LAYOUT:
             code.update(range(line, tok.end[0] + 1))
     comments.sort()

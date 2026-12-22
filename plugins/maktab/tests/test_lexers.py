@@ -262,3 +262,10 @@ def test_many_docstrings_and_a_long_header_are_linear():
     lexers.python('def f():\n    "d"\n' * 8000)
     share({'a.sh': '# license\n' * 20000 + 'x=1\n'})
     assert time.monotonic() - start < 5
+
+
+def test_a_parenthesised_docstring_is_a_comment():
+    lexed = lexers.python('def f():\n    (\n        "a"  # note\n        "b"\n    )\n'
+                          '    return 1\n')
+    assert lexed.code_lines == {1, 2, 5, 6}
+    assert (3, 3, 'note', False, False) in comments(lexed)
