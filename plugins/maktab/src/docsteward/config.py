@@ -69,6 +69,16 @@ RULE_DEFAULTS: dict[str, dict[str, Any]] = {
             'like the caps without tiktoken. Whole-repo runs only.'
         ),
     },
+    'comment-share': {
+        'severity': FAIL,
+        'help': (
+            'Comments outgrowing the code they sit in. Each [[comment_share]] entry '
+            'divides the comment lines of the files under `package` (a path prefix) by '
+            'their code lines and fails over `max`. Docstrings and doc comments count; '
+            'a shebang, a leading license header and a bare directive do not. Only files '
+            'tahrir parses count. Whole-repo runs only.'
+        ),
+    },
     'cross-doc-duplicate': {
         'severity': WARN,
         'help': 'Two docs stating the same rule drift apart. Link, do not copy.',
@@ -303,7 +313,8 @@ RESERVED_KEYS = ('severity', 'help')
 # owns rather than the engine. A key outside this set is a typo that silently
 # did nothing, which is the failure this config surface exists to stop.
 SECTIONS = ('profile', 'defaults', 'overrides', 'exclude', 'rules', 'python',
-            'comments', 'corpus', 'doc-gate', 'totals', 'typescript', 'rust', 'exports')
+            'comments', 'corpus', 'doc-gate', 'totals', 'comment_share', 'typescript', 'rust',
+            'exports')
 
 OVERRIDE_KEYS = ('pattern', 'soft', 'hard', 'structure_rules', 'rules', 'status')
 
@@ -666,6 +677,7 @@ class Config:
         self.comment_prefixes.update(_typed('comments', comments, 'prefixes', dict, {}))
 
         self.totals = _entries(data, 'totals', {'path': str, 'max': int})
+        self.comment_share = _entries(data, 'comment_share', {'package': str, 'max': float})
 
         # The tree-sitter languages are off until a repo turns them on, so installing the
         # extra alone changes nothing. TS's table covers JavaScript too.

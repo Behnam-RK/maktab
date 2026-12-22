@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import PurePosixPath
 
 from ..config import Config
@@ -36,6 +37,42 @@ def findings_for(
 
 
 COMMENT_RULES = ('trailing-prose', 'suppression-needs-reason', 'banner')
+LICENSE_RE = re.compile(r'copyright|licen[cs]e|spdx', re.IGNORECASE)
+
+
+def _comment_lines(lexed: lexers.Lexed, directives: list[str]) -> set[int]:
+    first_code = min(lexed.code_lines, default=0)
+    header = [c for c in lexed.comments if not first_code or c.end < first_code]
+    skip_header = any(LICENSE_RE.search(c.body) for c in header)
+    lines: set[int] = set()
+    for c in lexed.comments:
+        if (skip_header and c in header) or commentrules.is_directive(c.body, directives):
+            continue
+        lines.update(range(c.line, c.end + 1))
+    return lines
+
+
+# Per [[comment_share]] package: comment lines over code lines, across the files tahrir lexes.
+def comment_share_findings(code: list[tuple[str, str]], config: Config) -> list[Finding]:
+    rule = config.rule('comment-share')
+    if not rule.on or not config.comment_share:
+        return []
+    directives = config.rule('trailing-prose').opts['directives']
+    lexed = {rel: lex(rel, source, config) for rel, source in code}
+    out: list[Finding] = []
+    for entry in config.comment_share:
+        prefix = entry['package'].rstrip('/')
+        comments = lines = 0
+        for rel, found in lexed.items():
+            if found is not None and (rel == prefix or rel.startswith(prefix + '/')):
+                comments += len(_comment_lines(found, directives))
+                lines += len(found.code_lines)
+        share = comments / lines if lines else 0.0
+        if share > entry['max']:
+            out.append(Finding(entry['package'], 1, rule.id, rule.severity,
+                               f'{comments} comment lines per {lines} code lines '
+                               f'({share:.2f}, max {entry["max"]})'))
+    return out
 
 
 # The comments of a file whose language tahrir parses, or None. Python honours its kill
@@ -51,4 +88,5 @@ def lex(rel: str, source: str, config: Config) -> lexers.Lexed | None:
     return lexers.hashed(source, lang) if lang and config.comments_enabled else None
 
 
-__all__ = ['commentrules', 'comments', 'findings_for', 'lex', 'lexers', 'python', 'treesitter']
+__all__ = ['comment_share_findings', 'commentrules', 'comments', 'findings_for', 'lex', 'lexers',
+           'python', 'treesitter']

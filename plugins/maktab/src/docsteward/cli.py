@@ -8,7 +8,7 @@ from collections import Counter as Tally
 from pathlib import Path
 
 from . import __version__, corpus, markdown, scanner
-from .analyzers import findings_for as analyze_code, treesitter
+from .analyzers import comment_share_findings, findings_for as analyze_code, treesitter
 from .config import (
     FAIL, RULE_DEFAULTS, WARN, Config, ConfigError, find_config, load as load_config,
 )
@@ -82,6 +82,7 @@ def _markdown_findings(
     if not scope.diff_aware:
         out += corpus.doc_code_findings(root, docs, counter, config, dict(code))
         out += corpus.total_findings(docs, config, counter.grace)
+        out += comment_share_findings(code, config)
     return out
 
 

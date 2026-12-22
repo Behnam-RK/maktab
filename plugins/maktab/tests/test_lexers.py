@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from helpers import rules
 
-from docsteward.analyzers import commentrules, findings_for, lex, lexers
+from docsteward.analyzers import comment_share_findings, commentrules, findings_for, lex, lexers
 from docsteward.analyzers.lexers import Comment
 from docsteward.config import Config
 
@@ -123,3 +123,36 @@ def test_a_directive_pattern_list_is_configurable():
 def test_a_file_tahrir_does_not_lex_gets_no_comment_rules():
     found = findings_for('a.go', 'x := 1 // tail\n', None, rules(trailing_prose='warn'))
     assert found == []
+
+
+# --- comment_share -------------------------------------------------------------
+
+def share(files):
+    config = Config({'comment_share': [{'package': 'p', 'max': 0.0}]})
+    return comment_share_findings([(f'p/{rel}', text) for rel, text in files.items()], config)
+
+
+def test_a_license_header_shebang_and_directives_do_not_count():
+    [finding] = share({'a.sh': '#!/bin/sh\n# Copyright 2026 Someone\n# SPDX: MIT\nx=1\n'
+                               'y=2 # shellcheck disable=SC1 -- because\n# real\n'})
+    assert finding.message == '1 comment lines per 2 code lines (0.50, max 0.0)'
+
+
+def test_a_header_without_a_licence_counts():
+    [finding] = share({'a.py': '# about this module\nx = 1\n'})
+    assert finding.message.startswith('1 comment lines per 1 code lines')
+
+
+def test_a_file_of_only_comments_and_files_outside_the_package():
+    # No code lines: no share, rather than a division by zero.
+    assert share({'a.py': '# only\n'}) == []
+    config = Config({'comment_share': [{'package': 'p', 'max': 0.0}]})
+    assert comment_share_findings([('q/a.py', '# c\nx = 1\n'), ('p/b.go', '// c\n')],
+                                  config) == []
+
+
+def test_comment_share_is_quiet_when_off_or_unconfigured():
+    config = Config({'comment_share': [{'package': 'p', 'max': 0.0}],
+                     'rules': {'comment-share': {'severity': 'off'}}})
+    assert comment_share_findings([('p/a.py', '# c\nx = 1\n')], config) == []
+    assert comment_share_findings([('p/a.py', '# c\nx = 1\n')], Config()) == []

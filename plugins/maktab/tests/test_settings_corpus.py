@@ -144,3 +144,32 @@ def test_tree_sitter_languages_on_the_corpus(tmp_path, capsys):
     assert ('interfaces/apps/admin/src/app.ts', 16) in rules_of(found, 'comment-block')
     assert ('crates/core/src/lib.rs', 17) in rules_of(found, 'suppression-needs-reason')
     assert ('interfaces/apps/admin/src/util.js', 1) in rules_of(found, 'banner')
+
+
+# --- [[comment_share]] ---------------------------------------------------------
+
+
+def test_comment_share_fails_a_package_over_max(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys,
+                  '[[comment_share]]\npackage = "services/billing"\nmax = 0.5\n'
+                  '[[comment_share]]\npackage = "infra/"\nmax = 5\n')
+    [share] = [f for f in found['findings'] if f['rule'] == 'comment-share']
+    assert (share['rel'], share['severity']) == ('services/billing', 'fail')
+    assert share['message'] == '11 comment lines per 9 code lines (1.22, max 0.5)'
+
+
+def test_comment_share_counts_ts_and_rust_only_when_they_are_on(tmp_path, capsys):
+    share = '[[comment_share]]\npackage = "crates"\nmax = 0.1\n'
+    assert rules_of(check(tmp_path / 'off', capsys, share), 'comment-share') == []
+    assert rules_of(check(tmp_path / 'on', capsys, share + LANGUAGES_ON), 'comment-share') == [
+        ('crates', 1)]
+
+
+@pytest.mark.parametrize('share, message', [
+    ('[[comment_share]]\npackage = "a"\nmax = "x"\n', 'max must be a number'),
+    ('[[comment_share]]\npackage = "a"\nmax = true\n', 'max must be a number'),
+    ('[[comment_share]]\npackage = "a"\n', 'each entry takes package, max'),
+])
+def test_comment_share_is_validated(share, message):
+    with pytest.raises(ConfigError, match=message):
+        Config(tomllib.loads(share))
