@@ -1,0 +1,7 @@
+# Parsed by maktab 3.0.0 too: the golden output in corpus.json comes from that release.
+[corpus]
+code_globs = ["*.py", "*.sh", "*.tf", "*.yaml", "*.ts", "*.js", "*.rs"]
+package_roots = ["services", "interfaces/apps"]
+
+[rules.todo-marker]
+severity = "warn"

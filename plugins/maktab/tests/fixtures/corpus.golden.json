@@ -1,0 +1,67 @@
+{
+    "counter": "estimate",
+    "exact": false,
+    "caps": {
+        "soft": 1000,
+        "hard": 1400,
+        "readme_soft": 2000,
+        "readme_hard": 3000
+    },
+    "exempt": [],
+    "docs": [
+        {
+            "rel": "README.md",
+            "tokens": 61,
+            "lines": 24,
+            "sections": 1
+        },
+        {
+            "rel": "services/billing/README.md",
+            "tokens": 6,
+            "lines": 3,
+            "sections": 1
+        }
+    ],
+    "findings": [
+        {
+            "rel": "README.md",
+            "line": 22,
+            "rule": "stale-file-ref",
+            "severity": "warn",
+            "message": "reference to docs/img/missing.png \u2014 no such file",
+            "hint": "fix the path or drop the reference"
+        },
+        {
+            "rel": "README.md",
+            "line": 24,
+            "rule": "todo-marker",
+            "severity": "warn",
+            "message": "TODO marker left in place",
+            "hint": ""
+        },
+        {
+            "rel": "crates/core/src/lib.rs",
+            "line": 19,
+            "rule": "todo-marker",
+            "severity": "warn",
+            "message": "TODO marker left in place",
+            "hint": ""
+        },
+        {
+            "rel": "services/billing/charge.py",
+            "line": 21,
+            "rule": "todo-marker",
+            "severity": "warn",
+            "message": "TODO marker left in place",
+            "hint": ""
+        },
+        {
+            "rel": "services/billing/charge.py",
+            "line": 22,
+            "rule": "todo-marker",
+            "severity": "warn",
+            "message": "TODO marker left in place",
+            "hint": ""
+        }
+    ]
+}
