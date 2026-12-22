@@ -326,6 +326,16 @@ def test_adr_readme_takes_readme_cap_and_keeps_structure_exemption():
     assert config.structure_enabled('docs/guide.md')
 
 
+def test_a_narrower_structure_rules_true_wins_over_a_broader_false():
+    config = Config({'overrides': [
+        {'pattern': 'docs/adr/guides/**', 'structure_rules': True},
+        {'pattern': 'docs/**', 'structure_rules': False},
+    ]})
+    assert config.structure_enabled('docs/adr/guides/how.md')
+    assert not config.structure_enabled('docs/adr/0001-x.md')
+    assert not config.structure_enabled('docs/other.md')
+
+
 def test_status_override_outranks_a_path_override():
     config = Config({'overrides': [
         {'pattern': 'docs/adr/**', 'status': ['Superseded*'], 'soft': 10, 'hard': 20},

@@ -689,9 +689,11 @@ class Config:
         ]
 
     def structure_enabled(self, rel: str) -> bool:
-        # Caps are first-match-wins, but suppression is not: docs/adr/README.md
-        # takes the README cap and still keeps the ADR structure exemption.
-        return not any(o.get('structure_rules') is False for o in self._matching(rel))
+        # The first match that states it wins, as caps do per cap: docs/adr/README.md
+        # takes the README cap, which says nothing here, and keeps the ADR exemption,
+        # while a narrower `structure_rules = true` turns the rules back on under it.
+        stated = (o['structure_rules'] for o in self._matching(rel) if 'structure_rules' in o)
+        return next(stated, True)
 
     def rules_muted(self, rel: str) -> bool:
         return any(o.get('rules') == OFF for o in self._matching(rel))
