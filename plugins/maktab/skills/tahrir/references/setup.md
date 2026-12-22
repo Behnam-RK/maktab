@@ -62,6 +62,8 @@ rather than treated as a failed setup.
   switch it to `id: tahrir`, this repo and pin; old `mostofi--v*` pins still resolve.
 - **CI**: print, with that version; don't edit workflows:
   `uvx --from 'tahrir[exact] @ git+https://github.com/Behnam-RK/maktab@maktab--vX.Y.Z' tahrir check --require-exact`
+  (`tahrir[treesitter,exact]` when `[typescript]` or `[rust]` is on; the
+  pre-commit hook then needs the extra's packages in `additional_dependencies`).
 
 ## 5. Report
 

@@ -65,7 +65,8 @@ the files those leave. Bad flags exit 2.
 
 ## Pin it in another repo
 
-The repo root packages the gate as `tahrir` (extra `exact` adds tiktoken).
+The repo root packages the gate as `tahrir` (extra `exact` adds tiktoken;
+`treesitter` the TS, JS and Rust parsers that `[typescript]` and `[rust]` need).
 Pin a tagged commit, never a branch; a release tag `maktab--vX.Y.Z` names
 the maktab plugin it ships in (pre-2.0 tags were `mostofi--vX.Y.Z`):
 
@@ -95,5 +96,10 @@ Every key is optional; `tahrir init` writes a commented starter.
 | `[rules.<id>]` `severity` + knobs | `fail` / `warn` / `off`; see `--explain` |
 | `[python]` `enabled`, `runtime_surfaced_decorators`, `docstring_cap`, `module_docstring_cap`, `cli_help_exempts_module` | docstring rules |
 | `[comments]` `enabled`, `prefixes` | comment-block rules |
-| `[corpus]` `doc_globs`, `code_globs`, `package_roots` | what is scanned |
+| `[typescript]` `enabled`, `runtime_surfaced_tags`; `[rust]` `enabled`, `runtime_surfaced_derives` | parse TS/JS or Rust (needs `treesitter`): doc-comment rules |
+| `[exports]` `paths` | where an export keeps a one-line doc comment or docstring |
+| `[markdown]` `mermaid_weight`, `box_drawing_weight`, `table_cell_prose_words` | re-price fences and wide cells (0.4, 0.4, off) |
+| `[corpus]` `doc_globs`, `code_globs`, `package_roots`, `package_depth` | what is scanned; package = `two-segment` or `root-child` |
+| `[[totals]]` `path`, `max`; `[[comment_share]]` `package`, `max` | tokens per glob; comment per code line (whole-repo runs) |
+| `[adr]` `bar` | `hard-to-reverse` or `binds-and-costly` before an ADR |
 | `[doc-gate]` `enabled`, `routing_doc`, `trigger` | the prompt hook: on/off, doc it names (default: `AGENTS.md`, else `CLAUDE.md`), ERE matched per line |
