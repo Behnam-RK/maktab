@@ -29,6 +29,17 @@ Fallback shape:
 
 Anything beyond these fields explains the code, not the choice.
 
+## The bar
+
+`[adr] bar` in `.docs.toml`. `hard-to-reverse` (default): the bar in SKILL.md.
+`binds-and-costly`: before drafting, the decision must pass both tests:
+
+- **Binds:** it spans more than one module, or a public surface.
+- **Costly:** it is expensive to reverse, or not obvious from the code.
+
+Failing either, write no ADR: the why goes into the PR description's "Why"
+section. Say which test failed.
+
 ## Capture steps
 
 1. **Init (first time only).** No ADR directory → ask before creating one. With

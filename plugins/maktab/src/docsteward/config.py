@@ -21,6 +21,9 @@ DEFAULT_SOFT, DEFAULT_HARD = 1000, 1400
 TWO_SEGMENT, ROOT_CHILD = 'two-segment', 'root-child'
 PACKAGE_DEPTHS = (TWO_SEGMENT, ROOT_CHILD)
 
+# [adr] bar: hard-to-reverse is today's; binds-and-costly is skills/tahrir/references/adr.md.
+ADR_BARS = ('hard-to-reverse', 'binds-and-costly')
+
 # READMEs are the first doc an agent reads, so they are measured rather than
 # exempted; an accepted ADR is a record of a past decision, so editing one to fit
 # a budget rewrites history. Both keep the house shape a repo can override.
@@ -330,7 +333,7 @@ RESERVED_KEYS = ('severity', 'help')
 # did nothing, which is the failure this config surface exists to stop.
 SECTIONS = ('profile', 'defaults', 'overrides', 'exclude', 'rules', 'python',
             'comments', 'corpus', 'doc-gate', 'totals', 'comment_share', 'typescript', 'rust',
-            'exports', 'markdown')
+            'exports', 'markdown', 'adr')
 
 OVERRIDE_KEYS = ('pattern', 'soft', 'hard', 'structure_rules', 'rules', 'status')
 
@@ -351,6 +354,7 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
     'rust': ('enabled', 'runtime_surfaced_derives'),
     'exports': ('paths',),
     'markdown': ('mermaid_weight', 'box_drawing_weight', 'table_cell_prose_words'),
+    'adr': ('bar',),
     'corpus': ('doc_globs', 'code_globs', 'package_roots', 'package_depth'),
     'doc-gate': DOC_GATE_KEYS,
 }
@@ -709,6 +713,12 @@ class Config:
         self.rust_runtime_surfaced_derives = _typed(
             'rust', rust, 'runtime_surfaced_derives', list, [])
         self.export_paths = _typed('exports', _section(data, 'exports'), 'paths', list, [])
+
+        # The bar an agent applies before writing an ADR; tahrir's skill reads it.
+        self.adr_bar = _typed('adr', _section(data, 'adr'), 'bar', str, ADR_BARS[0])
+        if self.adr_bar not in ADR_BARS:
+            raise ConfigError(
+                f'[adr]: bar must be one of {", ".join(ADR_BARS)}, got {self.adr_bar!r}')
 
         md = _section(data, 'markdown')
         self.markdown_weights = Weights(

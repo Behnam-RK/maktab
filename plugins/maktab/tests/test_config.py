@@ -550,3 +550,10 @@ def test_a_status_override_needs_a_list_of_strings(status):
 def test_an_empty_status_list_could_never_match():
     with pytest.raises(ConfigError, match=r'docs/\*\*: status must not be empty'):
         Config({'overrides': [{'pattern': 'docs/**', 'status': [], 'soft': 1}]})
+
+
+def test_adr_bar_defaults_to_today_and_is_validated():
+    assert Config().adr_bar == 'hard-to-reverse'
+    assert Config({'adr': {'bar': 'binds-and-costly'}}).adr_bar == 'binds-and-costly'
+    with pytest.raises(ConfigError, match='bar must be one of'):
+        Config({'adr': {'bar': 'vibes'}})

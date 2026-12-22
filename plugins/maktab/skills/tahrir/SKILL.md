@@ -81,7 +81,8 @@ A repo-wide "shrink the docs" ask: read `references/shrink-pass.md` first.
 ## Decision capture
 
 Drafted, then written only after explicit approval. The bar is *hard to
-reverse*, not *important*; unsure → ask.
+reverse*, not *important*; unsure → ask. With `[adr] bar = "binds-and-costly"` in
+`.docs.toml`, apply that bar first (`references/adr.md`).
 
 - **Explicit** ("record this", "let's go with X"): draft it.
 - **Implicit** (libraries compared and concluded, schema, API shape, auth,
