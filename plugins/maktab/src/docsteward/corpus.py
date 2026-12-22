@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
-from .config import Config, glob_match
+from .config import TWO_SEGMENT, Config, glob_match
 from .findings import Finding
 from .markdown import (
     BLANK,
@@ -222,11 +222,19 @@ def base_rev(root: Path, ref: str | None) -> str | None:
     return merged or ref
 
 
-def package_of(rel: str, roots: list[str]) -> str | None:
-    parts = rel.split('/')
-    if len(parts) < 3 or not any(rel.startswith(root.rstrip('/') + '/') for root in roots):
-        return None
-    return '/'.join(parts[:2])
+# two-segment: the file's first two path segments, under any root. root-child: the
+# root's direct child, so `interfaces/apps` gives `interfaces/apps/admin`; the longest
+# root wins, and a file sitting directly in a root belongs to no package.
+def package_of(rel: str, roots: list[str], depth: str = TWO_SEGMENT) -> str | None:
+    under = [root.rstrip('/') for root in roots if rel.startswith(root.rstrip('/') + '/')]
+    if depth == TWO_SEGMENT:
+        parts = rel.split('/')
+        return '/'.join(parts[:2]) if under and len(parts) >= 3 else None
+    for root in sorted(under, key=len, reverse=True):
+        child, slash, _ = rel[len(root) + 1:].partition('/')
+        if slash:
+            return f'{root}/{child}'
+    return None
 
 
 def doc_code_findings(
@@ -258,7 +266,7 @@ def doc_code_findings(
         ).tokens
     doc_tokens: dict[str, int] = defaultdict(int)
     for rel, tokens in measured.items():
-        package = package_of(rel, config.package_roots)
+        package = package_of(rel, config.package_roots, config.package_depth)
         if package:
             doc_tokens[package] += tokens
 
@@ -267,7 +275,7 @@ def doc_code_findings(
     code_tokens: dict[str, int] = defaultdict(int)
     for path in tracked(root, config.code_globs):
         rel = path.relative_to(root).as_posix()
-        package = package_of(rel, config.package_roots)
+        package = package_of(rel, config.package_roots, config.package_depth)
         if package and not config.is_excluded(rel):
             text = read.get(rel)
             if text is None:
@@ -289,6 +297,21 @@ def doc_code_findings(
                         'documentation-guide.md: a long doc propping up code that is '
                         'hard to follow means the code needs the work')
             )
+    return out
+
+
+# `docs` is what the walk kept, so an exempt or muted doc adds nothing to a total.
+def total_findings(docs: list[Doc], config: Config, grace: float) -> list[Finding]:
+    rule = config.rule('doc-total')
+    if not rule.on:
+        return []
+    out: list[Finding] = []
+    for entry in config.totals:
+        cap = round(entry['max'] * grace)
+        tokens = sum(doc.tokens for doc in docs if glob_match(doc.rel, entry['path']))
+        if tokens > cap:
+            out.append(Finding(entry['path'], 1, rule.id, rule.severity,
+                               f'{tokens} weighted tokens across its docs (max {cap})'))
     return out
 
 

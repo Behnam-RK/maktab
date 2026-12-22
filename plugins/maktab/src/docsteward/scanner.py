@@ -43,7 +43,7 @@ def _candidates(root: Path, rel: str, target: str, config: Config) -> list[Path]
     # And the doc's own package: inside services/atabak/docs/, `apps/shops/x.py`
     # is the shorthand for the file under services/atabak/ that the service's
     # own README writes that way.
-    package = package_of(rel, config.package_roots)
+    package = package_of(rel, config.package_roots, config.package_depth)
     if package:
         found.append(root / package / target)
     # Also, with or without package_roots, the nearest project the doc sits in: a monorepo's

@@ -523,6 +523,23 @@ def test_package_of_matches_a_whole_root_directory():
     assert corpus.package_of('apps/shop/docs/a.md', ['apps/']) == 'apps/shop'
 
 
+def test_package_of_root_child_is_the_roots_direct_child():
+    roots = ['services', 'interfaces/apps', 'interfaces']
+    assert corpus.package_of('interfaces/apps/admin/src/x.ts', roots, 'root-child') == \
+        'interfaces/apps/admin'
+    assert corpus.package_of('services/atabak/a.py', roots, 'root-child') == 'services/atabak'
+    assert corpus.package_of('services/README.md', roots, 'root-child') is None
+    assert corpus.package_of('other/a/b.py', roots, 'root-child') is None
+    # Two-segment, today's rule, gives the nested root itself.
+    assert corpus.package_of('interfaces/apps/admin/src/x.ts', roots) == 'interfaces/apps'
+
+
+def test_package_depth_must_be_known():
+    with pytest.raises(ConfigError, match='package_depth must be one of'):
+        Config({'corpus': {'package_depth': 'deep'}})
+    assert Config({'corpus': {'package_depth': 'root-child'}}).package_depth == 'root-child'
+
+
 def test_changelog_without_tags_is_quiet(tmp_path, capsys):
     repo(tmp_path, {'CHANGELOG.md': '## [1.0.0] - Unreleased\n'})
     assert corpus.changelog_findings(tmp_path, Config()) == []

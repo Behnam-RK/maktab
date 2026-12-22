@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import json
 import shutil
+import tomllib
 from pathlib import Path
 
 import pytest
 from helpers import git
 
 from docsteward.cli import main
+from docsteward.config import Config, ConfigError
 
 FIXTURES = Path(__file__).resolve().parent / 'fixtures'
 
@@ -41,3 +43,46 @@ def rules_of(found: dict, rule: str) -> list[tuple[str, int]]:
 def test_defaults_reproduce_the_3_0_output(tmp_path, capsys):
     golden = json.loads((FIXTURES / 'corpus.golden.json').read_text(encoding='utf-8'))
     assert check(tmp_path / 'repo', capsys) == golden
+
+
+# --- [[totals]] ----------------------------------------------------------------
+
+
+def test_totals_fail_over_max_with_the_estimate_grace(tmp_path, capsys):
+    # README.md (61) + services/billing/README.md (6): 67 against round(40 * 1.35) = 54.
+    found = check(tmp_path / 'repo', capsys, '[[totals]]\npath = "**/*.md"\nmax = 40\n')
+    [total] = [f for f in found['findings'] if f['rule'] == 'doc-total']
+    assert (total['rel'], total['severity']) == ('**/*.md', 'fail')
+    assert total['message'] == '67 weighted tokens across its docs (max 54)'
+
+
+def test_totals_pass_under_max_and_count_only_matching_docs(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys,
+                  '[[totals]]\npath = "services/**"\nmax = 5\n'
+                  '[[totals]]\npath = "**/*.md"\nmax = 60\n')
+    assert rules_of(found, 'doc-total') == []
+
+
+def test_totals_skip_exempt_docs(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys,
+                  '[exclude]\nalways_exempt = ["README.md"]\n'
+                  '[[totals]]\npath = "**/*.md"\nmax = 40\n')
+    assert rules_of(found, 'doc-total') == []
+
+
+@pytest.mark.parametrize('totals, message', [
+    ('totals = 3', 'must be a list of tables'),
+    ('[[totals]]\npath = "a"\n', 'each entry takes path, max'),
+    ('[[totals]]\npath = "a"\nmax = 1.5\n', 'max must be a whole number'),
+    ('[[totals]]\npath = "a"\nmax = -1\n', 'max must be a whole number'),
+    ('[[totals]]\npath = 1\nmax = 1\n', 'path must be a string'),
+])
+def test_totals_are_validated(totals, message):
+    with pytest.raises(ConfigError, match=message):
+        Config(tomllib.loads(totals))
+
+
+def test_totals_are_silent_when_the_rule_is_off(tmp_path, capsys):
+    found = check(tmp_path / 'repo', capsys, '[[totals]]\npath = "**/*.md"\nmax = 1\n'
+                  '[rules.doc-total]\nseverity = "off"\n')
+    assert rules_of(found, 'doc-total') == []

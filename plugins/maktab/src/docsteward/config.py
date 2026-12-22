@@ -15,6 +15,10 @@ SEVERITIES = (FAIL, WARN, OFF)
 
 DEFAULT_SOFT, DEFAULT_HARD = 1000, 1400
 
+# How `package_roots` names a package; see corpus.package_of.
+TWO_SEGMENT, ROOT_CHILD = 'two-segment', 'root-child'
+PACKAGE_DEPTHS = (TWO_SEGMENT, ROOT_CHILD)
+
 # READMEs are the first doc an agent reads, so they are measured rather than
 # exempted; an accepted ADR is a record of a past decision, so editing one to fit
 # a budget rewrites history. Both keep the house shape a repo can override.
@@ -55,6 +59,15 @@ RULE_DEFAULTS: dict[str, dict[str, Any]] = {
         'help': 'Many thin sections cost more in headings than they carry.',
         'min_headings': 6,
         'tokens_per_heading': 60,
+    },
+    'doc-total': {
+        'severity': FAIL,
+        'help': (
+            'A folder can stay under every per-doc cap and still be too much to read. '
+            'Each [[totals]] entry sums the weighted tokens of the docs its `path` glob '
+            'matches (exempt and muted docs do not count) and fails over `max`, relaxed '
+            'like the caps without tiktoken. Whole-repo runs only.'
+        ),
     },
     'cross-doc-duplicate': {
         'severity': WARN,
@@ -223,6 +236,7 @@ def _same_shape(default: Any, value: Any) -> bool:
 
 _SHAPES = {
     int: 'a whole number',
+    float: 'a number',
     bool: 'true or false',
     list: 'a list of strings',
     dict: 'a table of strings',
@@ -238,7 +252,7 @@ RESERVED_KEYS = ('severity', 'help')
 # owns rather than the engine. A key outside this set is a typo that silently
 # did nothing, which is the failure this config surface exists to stop.
 SECTIONS = ('profile', 'defaults', 'overrides', 'exclude', 'rules', 'python',
-            'comments', 'corpus', 'doc-gate')
+            'comments', 'corpus', 'doc-gate', 'totals')
 
 OVERRIDE_KEYS = ('pattern', 'soft', 'hard', 'structure_rules', 'rules', 'status')
 
@@ -255,7 +269,7 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
     'python': ('enabled', 'runtime_surfaced_decorators', 'module_docstring_cap',
                'docstring_cap', 'cli_help_exempts_module'),
     'comments': ('enabled', 'prefixes'),
-    'corpus': ('doc_globs', 'code_globs', 'package_roots'),
+    'corpus': ('doc_globs', 'code_globs', 'package_roots', 'package_depth'),
     'doc-gate': DOC_GATE_KEYS,
 }
 
@@ -275,6 +289,26 @@ def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
             f'choose from {", ".join(keys)}'
         )
     return value
+
+
+# A `[[name]]` list whose entries take exactly `keys`, every one required.
+def _entries(data: dict[str, Any], name: str, keys: dict[str, type]) -> list[dict[str, Any]]:
+    entries = data.get(name, [])
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ConfigError(f'[[{name}]] must be a list of tables')
+    for entry in entries:
+        if set(entry) != set(keys):
+            raise ConfigError(
+                f'[[{name}]]: each entry takes {", ".join(keys)}, got {", ".join(sorted(entry))}'
+            )
+        for key, expected in keys.items():
+            value = entry[key]
+            ok = _whole_number(value) if expected is int else (
+                not isinstance(value, bool) and isinstance(value, int | float)
+                if expected is float else isinstance(value, expected))
+            if not ok or (expected is not str and value < 0):
+                raise ConfigError(f'[[{name}]]: {key} must be {_SHAPES[expected]}, got {value!r}')
+    return entries
 
 
 def _typed(section: str, table: dict[str, Any], key: str, expected: type, default: Any) -> Any:
@@ -576,8 +610,16 @@ class Config:
         self.comment_prefixes = dict(DEFAULT_COMMENT_PREFIXES)
         self.comment_prefixes.update(_typed('comments', comments, 'prefixes', dict, {}))
 
+        self.totals = _entries(data, 'totals', {'path': str, 'max': int})
+
         corpus = _section(data, 'corpus')
         self.package_roots = _typed('corpus', corpus, 'package_roots', list, [])
+        self.package_depth = _typed('corpus', corpus, 'package_depth', str, TWO_SEGMENT)
+        if self.package_depth not in PACKAGE_DEPTHS:
+            raise ConfigError(
+                f'[corpus]: package_depth must be one of {", ".join(PACKAGE_DEPTHS)}, '
+                f'got {self.package_depth!r}'
+            )
         self.doc_globs = _typed('corpus', corpus, 'doc_globs', list, ['*.md'])
         self.code_globs = _typed('corpus', corpus, 'code_globs', list, ['*.py'])
 

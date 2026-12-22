@@ -26,7 +26,7 @@ ROOT_ENV = ('DOCS_ROOT', 'DOC_BUDGET_ROOT')
 # the line, because a docstring on a symbol defined at line 1 is a real location.
 WHOLE_SUBJECT_RULES = (
     'over-hard-cap', 'over-soft-cap', 'wall-of-text', 'over-fragmented',
-    'doc-code-ratio', 'changed-without-docs',
+    'doc-code-ratio', 'changed-without-docs', 'doc-total', 'comment-share',
 )
 
 
@@ -81,6 +81,7 @@ def _markdown_findings(
     out += dupes
     if not scope.diff_aware:
         out += corpus.doc_code_findings(root, docs, counter, config, dict(code))
+        out += corpus.total_findings(docs, config, counter.grace)
     return out
 
 
