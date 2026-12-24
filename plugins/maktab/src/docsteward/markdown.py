@@ -232,8 +232,9 @@ def fence_weights(segments: list[Segment], weights: Weights) -> dict[int, float]
 
 def _split_cells(row: str, words: int) -> tuple[str, list[str]]:
     cells = row.strip().strip('|').split('|')
-    prose = [c for c in cells if len(c.split()) > words]
-    kept = '|'.join('' if c in prose else c for c in cells)
+    wordy = [len(c.split()) > words for c in cells]
+    prose = [c for c, is_prose in zip(cells, wordy) if is_prose]
+    kept = '|'.join('' if is_prose else c for c, is_prose in zip(cells, wordy))
     return f'|{kept}|', prose
 
 
