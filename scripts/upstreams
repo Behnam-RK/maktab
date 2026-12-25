@@ -1,3 +1,3 @@
-# name  upstream-git-url  comma-separated top-level paths to drop
-mattpocock-skills  https://github.com/mattpocock/skills.git  node_modules,docs,scripts,package.json,package-lock.json
-context-mode       https://github.com/mksglu/context-mode.git  tests,web,docs,BENCHMARK.md
+# name  upstream-git-url  plugin-dir (. = repo root)  comma-separated paths under plugin-dir to drop
+mattpocock-skills  https://github.com/mattpocock/skills.git  .  node_modules,docs,scripts,package.json,package-lock.json
+context-mode       https://github.com/mksglu/context-mode.git  plugins/claude-code  .codex-plugin,.omp-plugin,.zcode-plugin,codex,copilot,omp,opencode,pi,gemini-extension.json,qwen-extension.json

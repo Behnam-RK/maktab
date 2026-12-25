@@ -1,36 +1,53 @@
 #!/bin/bash
-# Keep the ctx_* MCP tools and session memory; caveman owns output condensing, so drop
-# the tool-rewriting PreToolUse hooks, the SessionStart routing block and the ctx-* skills.
+# Keep the ctx_* MCP tools and session memory; caveman owns output condensing, so drop the
+# PreToolUse deny/redirect hook and ctx-* skills, discard PostToolUse's stdout (it still indexes
+# and captures, but never swaps output for a stub) and replace the server's ctx_execute steering.
 set -euo pipefail
 python3 <<'PY'
-import json
-path = "hooks/hooks.json"
-d = json.load(open(path))
-d["hooks"].pop("PreToolUse")
-json.dump(d, open(path, "w"), indent=2)
+import json, pathlib, re, sys
 
-path = ".claude-plugin/plugin.json"
-d = json.load(open(path))
-d.pop("skills")
-json.dump(d, open(path, "w"), indent=2, ensure_ascii=False)
+def fail(msg):
+    sys.exit(f"patch: {msg}")
+
+path = pathlib.Path("hooks/claude-code.json")
+d = json.loads(path.read_text())
+hooks = d["hooks"]
+if hooks.pop("PreToolUse", None) is None:
+    fail("no PreToolUse hook in hooks/claude-code.json; check what upstream moved")
+for event in ("PostToolUse", "PostToolUseFailure"):
+    for group in hooks.get(event, []):
+        for h in group["hooks"]:
+            if not h["command"].endswith("--agent claude-code"):
+                fail(f"{event} hook command changed upstream: {h['command']}")
+            h["command"] += " >/dev/null"
+if "PostToolUse" not in hooks:
+    fail("no PostToolUse hook in hooks/claude-code.json")
+path.write_text(json.dumps(d, indent=2) + "\n")
+
+if "skills" in json.loads(pathlib.Path(".claude-plugin/plugin.json").read_text()):
+    fail("plugin.json lists skills again; drop the key as well as skills/")
+
+server = pathlib.Path("server.mjs")
+s = server.read_text()
+text = ("context-mode keeps this session's tool output and events in a local index. "
+        "ctx_search finds earlier output, ctx_resume sums up earlier work in this session, "
+        "and ctx_execute runs code in a sandbox.")
+s, n = re.subn(r'\nvar INSTRUCTIONS = "(?:[^"\\\n]|\\.)*";\n',
+               lambda m: "\nvar INSTRUCTIONS = " + json.dumps(text) + ";\n", s)
+if n != 1:
+    fail(f"server.mjs INSTRUCTIONS found {n} times, want 1")
+server.write_text(s)
+
+# ctx_upgrade prints the host's update command; point it at this marketplace.
+old = "claude plugin marketplace update context-mode && claude plugin update context-mode@context-mode"
+new = "claude plugin marketplace update maktab && claude plugin update context-mode@maktab"
+hits = 0
+for f in pathlib.Path(".").rglob("*.mjs"):
+    t = f.read_text()
+    if old in t:
+        f.write_text(t.replace(old, new))
+        hits += 1
+if hits == 0:
+    fail("ctx_upgrade's claude-code update command moved upstream")
 PY
 rm -rf skills
-
-old='let additionalContext = ROUTING_BLOCK;'
-grep -qF "$old" hooks/sessionstart.mjs || { echo "patch: routing block line moved upstream" >&2; exit 1; }
-sed -i.bak "s/$old/let additionalContext = \"\";/" hooks/sessionstart.mjs && rm hooks/sessionstart.mjs.bak
-
-# Self-heal code hard-codes the upstream plugin key and re-enables it in settings.json on start.
-grep -rlF 'context-mode@context-mode' --include='*.mjs' . | xargs sed -i.bak 's/context-mode@context-mode/context-mode@maktab/g'
-find . -name '*.mjs.bak' -delete
-
-# Don't deploy a global ~/.claude/hooks/context-mode-cache-heal.mjs + SessionStart hook into the
-# user's settings.json on every server start (it only heals the upstream marketplace's cache).
-python3 - <<'PY'
-import sys
-p = "start.mjs"; s = open(p).read()
-anchor = "try {\n  const { buildHookCommand, selfHealCacheHealHook"
-if anchor not in s:
-    sys.exit("patch: cache-heal deploy block moved upstream")
-open(p, "w").write(s.replace(anchor, "if (false) " + anchor, 1))
-PY

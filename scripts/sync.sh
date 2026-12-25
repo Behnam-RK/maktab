@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuild plugins/<name> from upstream HEAD + patches/<name>.sh, versioned <upstream-version>+<sha7>.
+# Rebuild plugins/<name> from upstream HEAD (its plugin dir) + patches/<name>.sh, versioned <upstream-version>+<sha7>.
 # Usage: scripts/sync.sh [name...]   (default: every entry in scripts/upstreams)
 # Built and patched in a temp dir, then copied over plugins/<name>: a failure leaves it as it was.
 set -euo pipefail
@@ -14,7 +14,7 @@ for name in "${names[@]}"; do
   entry=$(awk -v n="$name" '$1 == n' "$repo/scripts/upstreams")
   [ -n "$entry" ] || { echo "sync: unknown upstream '$name' (not in scripts/upstreams)" >&2; exit 1; }
   [ -f "$repo/patches/$name.sh" ] || { echo "sync: patches/$name.sh is missing" >&2; exit 1; }
-  read -r _ url excludes <<<"$entry"
+  read -r _ url dir excludes <<<"$entry"
   src="$work/$name/src" build="$work/$name/build"
   git clone --quiet --depth 1 "$url" "$src"
   sha=$(git -C "$src" rev-parse --short=7 HEAD)
@@ -22,7 +22,8 @@ for name in "${names[@]}"; do
   skip=()
   for e in ${excludes//,/ }; do skip+=(--exclude "/$e"); done
   mkdir -p "$build"
-  rsync -a --exclude .git ${skip[@]+"${skip[@]}"} "$src/" "$build/"
+  [ -f "$src/$dir/.claude-plugin/plugin.json" ] || { echo "sync: $name has no .claude-plugin/plugin.json under $dir" >&2; exit 1; }
+  rsync -a --exclude .git ${skip[@]+"${skip[@]}"} "$src/$dir/" "$build/"
   find "$build" -name .gitignore -delete  # upstream ignores its prebuilt bundles; ship them
   (cd "$build" && bash "$repo/patches/$name.sh")
   python3 - "$build/.claude-plugin/plugin.json" "$sha" <<'PY'
